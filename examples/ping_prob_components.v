@@ -5,7 +5,7 @@ From infotheo Require Import realType_ext.
 From monae Require Import preamble hierarchy proba_lib state_lib.
 From FreerDPS Require Import all_freerdps socket ping_common ping_components.
 From FreerDPS Require Import prob_state.
-From FreerDPS Require Import prob_monad_ping.
+From FreerDPS Require Import prob_monad_ping lossy_channel.
 
 Set Implicit Arguments.
 Unset Strict Implicit.
@@ -27,130 +27,8 @@ Local Open Scope reals_ext_scope.
 
 Import ccm scm.
 
-Definition flip_promise (ns : net_state) :
-    forall X, FlipEff X -> X -> Prop :=
-  fun X cmd => match cmd with
-  | flipe q => fun b => ((q == 1%:i01) ==> b) /\ ((q == 0%:i01) ==> ~~ b)
-  end.
-
-Definition flip_c : contract FlipEff net_state :=
-  make_contract const_witness no_requirement flip_promise.
-
-(** [DROP s d] loses the packet in the slot (s, d). *)
-Inductive NETWORK : effect :=
-| DROP : side -> side -> NETWORK unit.
-
-Definition network_step (ns : net_state) :
-    forall X, NETWORK X -> X -> net_state :=
-  fun X cmd _ => match cmd with DROP s d => consume_queue s d ns end.
-
-(** A slot may only lose a packet it holds. *)
-Definition holds_packet s d (ns : net_state) : bool := ns s d != None.
-
-Definition network_req (ns : net_state) : forall X, NETWORK X -> Prop :=
-  fun X cmd => match cmd with DROP s d => holds_packet s d ns end.
-
-Definition network_c : contract NETWORK net_state :=
-  make_contract network_step network_req no_promise.
-
-Definition link_c {LinkF : effect} `{NETWORK ;; FlipEff -<< LinkF} :
-    contract LinkF net_state :=
-  network_c -^- flip_c.
-
-Lemma network_handler_preserves_inv X (cmd : NETWORK X) :
-  preserves_invariant chan_inv (hoare_of_contract network_c cmd).
-Proof.
-move=> ?+? _ [-> _]; case: cmd=> ???; exact: queues_inv_consume.
-Qed.
-
-Lemma flip_handler_preserves_inv X (cmd : FlipEff X) :
-  preserves_invariant chan_inv (hoare_of_contract flip_c cmd).
-Proof. by move=> ????[->]. Qed.
-
-Lemma link_handler_preserves_inv {LinkF : effect}
-    `{NETWORK ;; FlipEff -<< LinkF} X (cmd : LinkF X) :
-  preserves_invariant chan_inv (hoare_of_contract link_c cmd).
-Proof.
-apply: shared_preserves_invariant.
-- exact: network_handler_preserves_inv.
-- exact: flip_handler_preserves_inv.
-Qed.
-
-Section transmit.
-Context {Fx : effect} `{NETWORK ;; FlipEff -<< Fx} {M : freerMonad Fx}.
-Context (p : {prob R}).
-
-Definition drop_packet s d : M unit := ptrigger (DROP s d).
-
-(** The packet in the slot (s, d) is lost with probability [p]. *)
-Definition transmit s d : M unit :=
-  flip p >>= fun lost => when lost (drop_packet s d).
-End transmit.
-
-Section link_syntax.
-Context {Fx : effect} `{NETWORK ;; FlipEff -<< Fx} {M : freerMonad Fx}.
-Context (p : {prob R}).
-
-Lemma syn_flip : providesOnlyF (F := FlipEff) (flip p : M bool).
-Proof. by exists (frTrigger (flipe p)). Qed.
-
-Lemma syn_drop_packet s d :
-  providesOnlyF (F := NETWORK) (drop_packet s d : M unit).
-Proof. by exists (frTrigger (DROP s d)). Qed.
-
-End link_syntax.
-
-(* We split because of the provideT we will go through *)
-Section transmit_syntax.
-Context {LinkF Fx : effect} `{Hlink : NETWORK ;; FlipEff -<< LinkF}.
-Context `{HL : LinkF -< Fx} {M : freerMonad Fx} (p : {prob R}).
-Lemma syn_transmit s d :
-  providesOnlyF (F := LinkF)
-    (transmit p s d : M unit).
-Proof.
-exists (frBind (frTrigger (inj (flipe p))) (fun lost =>
-  if lost then frBind (frTrigger (inj (DROP s d))) (fun=> frRet tt)
-  else frRet tt)).
-by congr (_ >>= _); apply: funext=> -[].
-Qed.
-End transmit_syntax.
-
-#[local] Hint Extern 0 (providesOnlyF (flip _)) =>
-  solve [exact: syn_flip] : core.
-#[local] Hint Extern 0 (providesOnlyF (drop_packet _ _)) =>
-  solve [exact: syn_drop_packet] : core.
-#[local] Hint Extern 0 (providesOnlyF (transmit _ _ _)) =>
-  solve [exact: syn_transmit] : core.
-
-Section transmit_s.
-Context {Fx : effect} `{NETWORK ;; FlipEff -<< Fx} {M : freerMonad Fx}.
-Context (p : {prob R}) (s d : side).
-
-Lemma pre_transmit ns :
-  holds_packet s d ns -> pre (link_c |~ (transmit p s d : M unit)) ns.
-Proof.
-move=> queued; rewrite freer_to_hoare_bindE freer_contract_right //.
-split; first by rewrite pre_to_hoare_triggerP.
-move=> lost ? /post_to_hoare_triggerP [-> _]; rewrite pre_to_hoare_whenP.
-case: lost=> //=; rewrite freer_contract_left //.
-by rewrite pre_to_hoare_triggerP.
-Qed.
-
-Lemma post_transmit ns u ns' :
-  post (link_c |~ (transmit p s d : M unit)) ns u ns' ->
-  ns' = ns \/ ns' = consume_queue s d ns.
-Proof.
-rewrite freer_to_hoare_bindE freer_contract_right //.
-case=> lost [?] [/post_to_hoare_triggerP [-> _]].
-rewrite post_to_hoare_whenP; case: lost=> /=; last by move=> ->; left.
-case=> -[]; rewrite freer_contract_left //.
-by move/post_to_hoare_triggerP=> [-> _]; right.
-Qed.
-
-End transmit_s.
-
 Section lossy_components.
-Context {Fx : effect} `{NETWORK ;; FlipEff -<< Fx} {M : freerMonad Fx}.
+Context {Fx : effect} `{NETWORK side ;; FlipEff -<< Fx} {M : freerMonad Fx}.
 Context (p : {prob R}).
 
 Definition lossy_client `{socket_api msg Client -< Fx} :
@@ -168,14 +46,14 @@ Definition lossy_server `{socket_api msg Server -< Fx} :
 End lossy_components.
 
 Section lossy_protocol.
-Context {Link Apis ProtoF : effect}.
-Context `{Hlink : NETWORK ;; FlipEff -<< Link}.
+Context {Chan Apis ProtoF : effect}.
+Context `{Hchan : NETWORK side ;; FlipEff -<< Chan}.
 Context `{Happ : socket_api msg Client ;; socket_api msg Server -<< Apis}.
-Context `{Hproto : Apis ;; Link -<< ProtoF}.
+Context `{Hproto : Apis ;; Chan -<< ProtoF}.
 Context {M : inductiveFreerMonad ProtoF} (p : {prob R}).
 
 Definition lossy_contract : contract ProtoF net_state :=
-  (client_c -^- server_c) -^- link_c.
+  (client_c -^- server_c) -^- channel_c.
 
 Local Abbreviation cl := (lossy_client (M := M) p).
 Local Abbreviation sv := (lossy_server (M := M) p).
@@ -187,7 +65,7 @@ Lemma lossy_run_preserves_inv A (prog : M A) :
   preserves_invariant chan_inv (lossy_contract |~ prog).
 Proof.
 apply: to_hoare_preserves_invariant=> X cmd.
-apply: shared_preserves_invariant; last exact: link_handler_preserves_inv.
+apply: shared_preserves_invariant; last exact: channel_handler_preserves_inv.
 by apply: shared_preserves_invariant; exact: socket_handler_preserves_inv.
 Qed.
 
@@ -350,14 +228,14 @@ Definition ref_ping_pong : ping_round ~~> N :=
 End specs.
 End LossySpecs.
 
-Module SharedLink.
+Module SharedChannel.
 Import LossySpecs.
 
-Section shared_link.
-Context {Link Apis ProtoF : effect}.
-Context `{Hlink : NETWORK ;; FlipEff -<< Link}.
+Section shared_channel.
+Context {Chan Apis ProtoF : effect}.
+Context `{Hchan : NETWORK side ;; FlipEff -<< Chan}.
 Context `{Happ : socket_api msg Client ;; socket_api msg Server -<< Apis}.
-Context `{Hproto : Apis ;; Link -<< ProtoF}.
+Context `{Hproto : Apis ;; Chan -<< ProtoF}.
 Context {N : probDrStateMonad R net_state}.
 
 Variable res : net_state -> forall X, ProtoF X -> X.
@@ -533,5 +411,5 @@ split; first exact: lossy_ping_correct.
 by move=> _ [|fuel]; [exact: denote_lossy_ping | exact: denote_lossy_pings].
 Qed.
 
-End shared_link.
-End SharedLink.
+End shared_channel.
+End SharedChannel.
