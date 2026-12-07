@@ -11,6 +11,7 @@
 (* probabilistic effect in FreerDPS.                                          *)
 (*                                                                            *)
 (* FlipEff == effect for a probabilistic boolean choice *)
+(* flip_c == contract of FlipEff, over any state *)
 (*                                                                            *)
 (* References:  *)
 (******************************************************************************)
@@ -19,8 +20,8 @@ From HB Require Import structures.
 From mathcomp Require Import boot order algebra interval_inference.
 From mathcomp Require Import boolp functions reals.
 From infotheo Require Import realType_ext.
+From FreerDPS Require Import init effect freer contract hoare.
 From monae Require Import preamble hierarchy proba_lib.
-From FreerDPS Require Import init effect freer.
 
 Require Import Morphisms.
 
@@ -70,6 +71,34 @@ Definition freer_choice (p : {prob R}) {X} (a b : M X) :=
 End syntax.
 
 Notation "x <|| p ||> y" := (freer_choice p x y).
+
+Section flip_contract.
+Context {R : realType} {S : Type}.
+
+Definition flip_promise (s : S) : forall X, @FlipEff R X -> X -> Prop :=
+  fun X cmd => match cmd with
+  | flipe q => fun b => ((q == 1%:i01) ==> b) /\ ((q == 0%:i01) ==> ~~ b)
+  end.
+
+Definition flip_c : contract (@FlipEff R) S :=
+  make_contract const_witness no_requirement flip_promise.
+
+Lemma flip_handler_preserves_inv (inv : S -> Prop) X (cmd : @FlipEff R X) :
+  preserves_invariant inv (hoare_of_contract flip_c cmd).
+Proof. by move=> ????[->]. Qed.
+End flip_contract.
+
+Section flip_syntax.
+Context {R : realType} {Fx : effect} `{@FlipEff R -< Fx}.
+Context {M : freerMonad Fx}.
+
+Lemma syn_flip (p : {prob R}) :
+  providesOnlyF (F := @FlipEff R) (flip p : M bool).
+Proof. by exists (frTrigger (flipe p)). Qed.
+End flip_syntax.
+
+#[export] Hint Extern 0 (providesOnlyF (flip _)) =>
+  solve [exact: syn_flip] : core.
 
 HB.mixin Record isMonadFreerChoiceEqReas (Fx : effect)
     (R : realType) `{@FlipEff R -< Fx} (M : UU0 -> UU0)
