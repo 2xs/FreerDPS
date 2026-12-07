@@ -321,13 +321,13 @@ Ltac find_provideT_from_strict :=
 #[global] Hint Extern 500 (@StrictProvide2 _ _ _) =>
   find_strict_provideT : typeclass_instances.
 
-(** An effect inside the left child of a strict pair, paired with the right
+(* An effect inside the left child of a strict pair, paired with the right
     child.  [strict_inner_left] keeps the left effect of [inner],
     [strict_inner_right] its right effect.  Not instances, for the same
     reason as [strictProvideT]. *)
 Definition strict_inner_left {FX Fx F G L : effect}
     (inner : F ;; G -<< Fx) (outer : Fx ;; L -<< FX) : F ;; L -<< FX.
-Proof. Check provideT.
+Proof.
 by refine {| p1 := @provideT FX Fx F inner.(p1) outer.(p1); p2 := outer.(p2) |};
   constructor=> A cmd /=; rewrite injK_None.
 Defined.

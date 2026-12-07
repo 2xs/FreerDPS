@@ -154,16 +154,15 @@ Local Abbreviation lossy_round := (round_with cl sv).
 Lemma post_lossy_round_empty n r n' :
   ping_inv n -> post (lossy_contract |~ lossy_round) n r n' -> ping_inv n'.
 Proof.
-move=> pinv; rewrite freer_to_hoare_bindE.
+move=> ->; rewrite freer_to_hoare_bindE.
 case=> served [ns2] []; rewrite freer_to_hoare_bindE.
 case=> -[] [ns1] [] /lossy_ask_run ask /lossy_serve_run.
 case: served=> [[]|] serve; last first.
   rewrite post_ret=> -[_ <-]; rewrite serve.
-  by case: ask=> -> s d; rewrite /consume_queue /fill_queue /=;
-    do ?(case: ifP=> // -> /=); exact: pinv.
+  by case: ask=> ->; rewrite !(consume_fill_queue, consume_empty_queues).
 move=> /lossy_answer_run ->.
-case: serve ask=> -> [] -> s d; rewrite /consume_queue /fill_queue /=.
-all: by do ?(case: ifP=> // -> /=); exact: pinv.
+by case: serve ask=> -> [] ->;
+  rewrite !(consume_fill_queue, consume_empty_queues).
 Qed.
 
 Lemma post_lossy_ping_empty T n r n' (cmd : ping_round T) :

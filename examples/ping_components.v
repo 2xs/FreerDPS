@@ -281,24 +281,24 @@ Context `{socket_api msg Client ;; socket_api msg Server -<< ProtoF}.
 Context {M : freerMonad ProtoF}.
 
 (** Every queue is empty. *)
-Definition ping_inv (ns : net_state) := forall s d, ns s d = None.
+Definition ping_inv (ns : net_state) := ns = @empty_queues msg side.
 
 Local Abbreviation round := (round_with (M := M) client server).
 
 Lemma post_round n r n' :
   ping_inv n -> post (ping_contract |~ round) n r n' -> ping_inv n'.
 Proof.
-move=> pinv; rewrite /round_with /round_of /= bindA.
+move=> ->; rewrite /round_with /round_of /= bindA.
 rewrite freer_to_hoare_bindE freer_contract_left //.
 case=> -[] [s1] [/post_sendP ->].
 rewrite freer_to_hoare_bindE freer_contract_right //.
-case=> -[[]|] [s2] [/s_p_run /= ->];
-  last by rewrite post_ret /fill_queue /consume_queue=> -[_ <-] ??;
-    case: ifP=> // ->.
+case=> served [s2] [/s_p_run ->]; rewrite !consume_fill_queue.
+case: served=> [[]|]; rewrite consume_empty_queues;
+  last by rewrite post_ret=> -[_ <-].
 rewrite freer_to_hoare_bindE freer_contract_left //.
-case=> o [?] [/post_recvP [-> _]].
-case: o=> [[]|]; rewrite post_ret /consume_queue /fill_queue=> -[_ <-] ??.
-all: by case: ifP=> // -> /=; case: ifP=> // -> /=.
+case=> reply [?] [/post_recvP [-> _]].
+rewrite consume_fill_queue consume_empty_queues.
+by case: reply=> [[]|]; rewrite post_ret=> -[_ <-].
 Qed.
 
 Lemma post_ping_with T n r n' (cmd : ping_round T) :
