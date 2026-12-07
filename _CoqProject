@@ -12,6 +12,7 @@
 ./theories/free_choice.v
 ./theories/component.v
 ./theories/contract.v
+./theories/socket.v
 ./theories/mathcomp_extra.v
 ./theories/hoare.v
 ./theories/prob_state.v
