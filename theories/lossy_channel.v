@@ -1,4 +1,4 @@
-From mathcomp Require Import boot functions boolp ssrnum ssralg.
+From mathcomp Require Import boot functions boolp classical_sets ssrnum ssralg.
 From mathcomp Require Import interval_inference reals.
 From infotheo Require Import realType_ext.
 From monae Require Import preamble hierarchy.
@@ -10,6 +10,7 @@ Unset Printing Implicit Defensive.
 
 Local Open Scope monae_scope.
 Local Open Scope contract_scope.
+Local Open Scope classical_set_scope.
 Local Open Scope ring_scope.
 Local Open Scope reals_ext_scope.
 
@@ -25,14 +26,6 @@ Local Abbreviation NETWORK := (NETWORK endpoint).
 Local Abbreviation queues := (queues msg endpoint).
 
 Implicit Types (qs : queues) (s d : endpoint).
-
-Definition flip_promise qs : forall X, FlipEff X -> X -> Prop :=
-  fun X cmd => match cmd with
-  | flipe q => fun b => ((q == 1%:i01) ==> b) /\ ((q == 0%:i01) ==> ~~ b)
-  end.
-
-Definition flip_c : contract FlipEff queues :=
-  make_contract const_witness no_requirement flip_promise.
 
 Definition network_step qs : forall X, NETWORK X -> X -> queues :=
   fun X cmd _ => match cmd with DROP s d => consume_queue s d qs end.
@@ -58,10 +51,6 @@ Proof.
 move=> ?+? _ [-> _]; case: cmd=> ???; exact: queues_inv_consume.
 Qed.
 
-Lemma flip_handler_preserves_inv X (cmd : FlipEff X) :
-  preserves_invariant (queues_inv may_send) (hoare_of_contract flip_c cmd).
-Proof. by move=> ????[->]. Qed.
-
 Lemma channel_handler_preserves_inv {ChanF : effect}
     `{NETWORK ;; FlipEff -<< ChanF} X (cmd : ChanF X) :
   preserves_invariant (queues_inv may_send) (hoare_of_contract channel_c cmd).
@@ -85,9 +74,6 @@ Definition drop_packet s d : M unit := ptrigger (DROP s d).
 (* The packet in the slot (s, d) is lost with probability [p]. *)
 Definition transmit s d : M unit := drop_packet s d <|| p ||> skip.
 
-Lemma syn_flip : providesOnlyF (F := @FlipEff R) (flip p : M bool).
-Proof. by exists (frTrigger (flipe p)). Qed.
-
 Lemma syn_drop_packet s d :
   providesOnlyF (F := NETWORK endpoint) (drop_packet s d : M unit).
 Proof. by exists (frTrigger (DROP s d)). Qed.
@@ -108,8 +94,6 @@ by congr (_ >>= _); apply: funext=> -[].
 Qed.
 End transmit_syntax.
 
-#[export] Hint Extern 0 (providesOnlyF (flip _)) =>
-  solve [exact: syn_flip] : core.
 #[export] Hint Extern 0 (providesOnlyF (drop_packet _ _)) =>
   solve [exact: syn_drop_packet] : core.
 #[export] Hint Extern 0 (providesOnlyF (transmit _ _ _)) =>
@@ -122,10 +106,11 @@ Context (p : {prob R}) (s d : endpoint).
 
 Implicit Types qs : queues msg endpoint.
 
-Lemma pre_transmit qs :
-  holds_packet s d qs -> pre (channel_c |~ (transmit p s d : M unit)) qs.
+Lemma pre_transmit :
+  [set qs : queues msg endpoint | holds_packet s d qs] `<=`
+  pre (channel_c |~ (transmit p s d : M unit)).
 Proof.
-move=> queued; rewrite freer_to_hoare_bindE freer_contract_right //.
+move=> qs queued; rewrite freer_to_hoare_bindE freer_contract_right //.
 split; first by rewrite pre_to_hoare_triggerP.
 move=> [] ? /post_to_hoare_triggerP [-> _]; last by rewrite pre_skip.
 by rewrite freer_contract_left // pre_to_hoare_triggerP.

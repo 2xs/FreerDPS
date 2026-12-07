@@ -6,6 +6,8 @@ Set Implicit Arguments.
 Unset Strict Implicit.
 Unset Printing Implicit Defensive.
 
+Local Open Scope classical_set_scope.
+
 (******************************************************************************)
 (* Generic sockets, the endpoint type and the message type are given by       *)
 (* the protocol.                                                              *)
@@ -139,6 +141,31 @@ Fact syn_recv s :
   providesOnlyF (F := socket_api e) (ptrigger (RECV e s) : M (option msg)).
 Proof. by exists (frTrigger (RECV e s)). Qed.
 End socket_syntax.
+
+Section socket_hoare.
+Context (may_send : endpoint -> endpoint -> msg -> bool) (e : endpoint).
+Context {Fx : effect} `{socket_api e -< Fx} {M : freerMonad Fx}.
+
+Local Abbreviation c := (socket_c may_send e).
+
+Lemma pre_send d m :
+  pre (c |~ (ptrigger (SEND e d m) : M unit)) = [set _ | may_send e d m].
+Proof. by apply/seteqP; split=> qs; rewrite pre_to_hoare_triggerP. Qed.
+
+Lemma post_sendP d m qs u qs' :
+  post (c |~ (ptrigger (SEND e d m) : M unit)) qs u qs' <->
+  qs' = fill_queue e d m qs.
+Proof. by rewrite post_to_hoare_triggerP; split=> [[]|]. Qed.
+
+Lemma pre_recv s :
+  pre (c |~ (ptrigger (RECV e s) : M (option msg))) = [set: _].
+Proof. by rewrite -subTset=> qs _; exact/pre_to_hoare_triggerP. Qed.
+
+Lemma post_recvP s qs r qs' :
+  post (c |~ (ptrigger (RECV e s) : M (option msg))) qs r qs' <->
+  qs' = consume_queue s e qs /\ r = qs s e.
+Proof. exact: post_to_hoare_triggerP. Qed.
+End socket_hoare.
 
 End sock_s.
 

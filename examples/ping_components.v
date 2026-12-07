@@ -78,55 +78,15 @@ End PingSyntax.
 Definition client_c := socket_c may_send Client.
 Definition server_c := socket_c may_send Server.
 
-Module ccm.
-Section client_respectful_and_run_lemmas.
-Context {Fx : effect} `{socket_api msg Client -< Fx} {M : freerMonad Fx}.
-
-Lemma send_respect : pre (client_c |~ (send : M _)) = [set: _].
-Proof. by rewrite -subTset=> ? _; exact/pre_to_hoare_triggerP. Qed.
-
-Lemma send_run (s s' : net_state) (u : unit)
-  (run : post (client_c |~ (send : M _)) s u s') :
-  s' = fill_queue Client Server Ping s.
-Proof. by move: run=> /post_to_hoare_triggerP [->]. Qed.
-
-Lemma wait_respect : pre (client_c |~ (wait : M _)) = [set: _].
-Proof. by rewrite -subTset=> ? _; exact/pre_to_hoare_triggerP. Qed.
-
-Lemma wait_run (s s' : net_state) p
-  (run : post (client_c |~ (wait : M _)) s p s') :
-  s' = consume_queue Server Client s.
-Proof. by move: run=> /post_to_hoare_triggerP [->]. Qed.
-
-End client_respectful_and_run_lemmas.
-End ccm.
-
-Module scm.
-Section server_respectful_and_run_lemmas.
+Section server_hoare.
 Context {Fx : effect} `{socket_api msg Server -< Fx} {M : freerMonad Fx}.
-
-Lemma reply_respect : pre (server_c |~ (reply : M _)) = [set: _].
-Proof. by rewrite -subTset=> ? _; exact/pre_to_hoare_triggerP. Qed.
-
-Lemma reply_run (s s' : net_state) u
-  (run : post (server_c |~ (reply : M _)) s u s') :
-  s' = fill_queue Server Client Pong s.
-Proof. by move: run=> /post_to_hoare_triggerP [->]. Qed.
-
-Lemma recv_respect : pre (server_c |~ (recv : M _)) = [set: _].
-Proof. by rewrite -subTset=> ? _; exact/pre_to_hoare_triggerP. Qed.
-
-Lemma recv_run (s s' : net_state) (p : option msg)
-  (run : post (server_c |~ (recv : M _)) s p s') :
-  s' = consume_queue Client Server s.
-Proof. by move: run=> /post_to_hoare_triggerP [->]. Qed.
 
 Lemma s_p_respect : pre (server_c |~ (S_p : M _)) = [set: _].
 Proof.
 rewrite -subTset=> s _; rewrite freer_to_hoare_bindE.
-split; first by rewrite recv_respect.
+split; first by rewrite pre_recv.
 move=> [[]|] s1 _ /=; rewrite ?pre_ret // freer_to_hoare_bindE.
-split; first by rewrite reply_respect.
+split; first by rewrite pre_send.
 by move=> *; rewrite pre_ret.
 Qed.
 
@@ -137,15 +97,12 @@ Lemma s_p_run (s s' : net_state) (p : option unit)
     else consume_queue Client Server s.
 Proof.
 move: run; rewrite freer_to_hoare_bindE.
-case=> -[[]|] [s1] [/recv_run ->] /=; [|by rewrite post_ret=> -[<- <-]..].
-rewrite freer_to_hoare_bindE; case=> -[] [s2] [/reply_run ->].
+case=> -[[]|] [s1] [/post_recvP [-> _]] /=; [|by rewrite post_ret=> -[<- <-]..].
+rewrite freer_to_hoare_bindE; case=> -[] [s2] [/post_sendP ->].
 by rewrite post_ret=> -[<- <-].
 Qed.
 
-End server_respectful_and_run_lemmas.
-End scm.
-
-Import ccm scm.
+End server_hoare.
 
 (** * Protocol Description :
       +---+  === (1) send Ping ==> +-----------+  === delvr Ping ==>  +---+
@@ -191,9 +148,9 @@ Qed.
 
 Lemma pre_client T (cmd : CLIENT T) ns : pre (client_c |~ client cmd) ns.
 Proof.
-case: cmd=> /=; rewrite ?send_respect // freer_to_hoare_bindE; split.
-- by rewrite wait_respect.
-- by case=>[[]|]; rewrite pre_ret.
+case: cmd=> /=; first by rewrite pre_send.
+rewrite freer_to_hoare_bindE; split; first by rewrite pre_recv.
+by case=> [[]|]; rewrite pre_ret.
 Qed.
 End c_s.
 
@@ -333,13 +290,13 @@ Lemma post_round n r n' :
 Proof.
 move=> pinv; rewrite /round_with /round_of /= bindA.
 rewrite freer_to_hoare_bindE freer_contract_left //.
-case=> -[] [s1] [/send_run ->].
+case=> -[] [s1] [/post_sendP ->].
 rewrite freer_to_hoare_bindE freer_contract_right //.
 case=> -[[]|] [s2] [/s_p_run /= ->];
   last by rewrite post_ret /fill_queue /consume_queue=> -[_ <-] ??;
     case: ifP=> // ->.
 rewrite freer_to_hoare_bindE freer_contract_left //.
-case=> o [?] [/wait_run ->].
+case=> o [?] [/post_recvP [-> _]].
 case: o=> [[]|]; rewrite post_ret /consume_queue /fill_queue=> -[_ <-] ??.
 all: by case: ifP=> // -> /=; case: ifP=> // -> /=.
 Qed.

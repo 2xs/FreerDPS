@@ -25,8 +25,6 @@ Local Open Scope reals_ext_scope.
 (* probabilistic side (quantity).                                             *)
 (******************************************************************************)
 
-Import ccm scm.
-
 Section lossy_components.
 Context {Fx : effect} `{NETWORK side ;; FlipEff -<< Fx} {M : freerMonad Fx}.
 Context (p : {prob R}).
@@ -77,9 +75,9 @@ case: cmd=> /=; last first.
   exact: (pre_client ANSWER).
 rewrite freer_to_hoare_bindE freer_contract_left // freer_contract_prodT.
 rewrite freer_contract_left //; split; first exact: (pre_client ASK).
-move=> _ ns1 /send_run ->.
+move=> _ ns1 /post_sendP ->.
 rewrite freer_contract_right // freer_contract_prodT.
-by apply: pre_transmit; rewrite /holds_packet fill_queue_slot.
+by apply: pre_transmit; rewrite /= /holds_packet fill_queue_slot.
 Qed.
 
 Lemma lossy_client_correct :
@@ -95,15 +93,15 @@ Lemma pre_lossy_server T (cmd : SERVER T) ns :
 Proof.
 case: cmd=> /=; rewrite freer_to_hoare_bindE.
 rewrite freer_contract_left // freer_contract_prodT freer_contract_right //.
-split; first by rewrite recv_respect.
+split; first by rewrite pre_recv.
 move=> [[]|] * /=; [|by rewrite pre_ret..].
 rewrite freer_to_hoare_bindE; split; last by move=> *; rewrite pre_ret.
 rewrite freer_to_hoare_bindE.
 rewrite freer_contract_left // freer_contract_prodT freer_contract_right //.
-split; first by rewrite reply_respect.
-move=> _ ns2 /reply_run ->.
+split; first by rewrite pre_send.
+move=> _ ns2 /post_sendP ->.
 rewrite freer_contract_right // freer_contract_prodT.
-by apply: pre_transmit; rewrite /holds_packet fill_queue_slot.
+by apply: pre_transmit; rewrite /= /holds_packet fill_queue_slot.
 Qed.
 
 Lemma lossy_server_correct :
@@ -120,7 +118,7 @@ Lemma lossy_ask_run ns u ns' :
   ns' = consume_queue Client Server (fill_queue Client Server Ping ns).
 Proof.
 rewrite freer_to_hoare_bindE freer_contract_left // freer_contract_prodT.
-rewrite freer_contract_left //; case=> -[] [ns1] [/send_run ->].
+rewrite freer_contract_left //; case=> -[] [ns1] [/post_sendP ->].
 by rewrite freer_contract_right // freer_contract_prodT=> /post_transmit.
 Qed.
 
@@ -130,7 +128,7 @@ Lemma lossy_answer_run ns r ns' :
 Proof.
 rewrite /= freer_contract_left // freer_contract_prodT.
 rewrite freer_contract_left // freer_to_hoare_bindE.
-case=> + [ns1] [/wait_run ->].
+case=> + [ns1] [/post_recvP [-> _]].
 by case=> [[]|]; rewrite post_ret=> -[_ <-].
 Qed.
 
@@ -143,11 +141,11 @@ Lemma lossy_serve_run ns r ns' :
   else ns' = consume_queue Client Server ns.
 Proof.
 rewrite freer_to_hoare_bindE freer_contract_left // freer_contract_prodT.
-rewrite freer_contract_right //; case=> + [ns1] [/recv_run ->].
+rewrite freer_contract_right //; case=> + [ns1] [/post_recvP [-> _]].
 case=> [[]|] /=; [|by rewrite post_ret=> -[<- <-]..].
 rewrite freer_to_hoare_bindE; case=> -[] [ns2] [+ /post_ret [<- <-]].
 rewrite freer_to_hoare_bindE freer_contract_left // freer_contract_prodT.
-rewrite freer_contract_right //; case=> -[] [ns3] [/reply_run ->].
+rewrite freer_contract_right //; case=> -[] [ns3] [/post_sendP ->].
 by rewrite freer_contract_right // freer_contract_prodT=> /post_transmit.
 Qed.
 
