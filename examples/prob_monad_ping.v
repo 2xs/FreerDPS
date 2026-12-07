@@ -2,7 +2,7 @@ From mathcomp Require Import boot order algebra interval_inference.
 From mathcomp Require Import boolp reals.
 From infotheo Require Import realType_ext.
 From monae Require Import preamble hierarchy proba_lib.
-From FreerDPS Require Import monae_extra ping_common.
+From FreerDPS Require Import ping_common.
 
 Local Open Scope nat_scope.
 Local Open Scope monae_scope.
@@ -10,6 +10,15 @@ Local Open Scope proba_scope.
 Local Open Scope reals_ext_scope.
 Local Open Scope ring_scope.
 Local Open Scope proba_monad_scope.
+
+Section about_probMonad.
+Context {R : realType} {M : probMonad R}.
+
+Fact bcoin_or_true (p q : {prob R}) :
+  Ret true <| p |> bcoin q = bcoin [s_of p, q] :> M bool.
+Proof. by rewrite /bcoin choiceA choicemm. Qed.
+
+End about_probMonad.
 
 Section lossy_round_trip.
 Context {R : realType} {M : probMonad R}.
