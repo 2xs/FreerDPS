@@ -49,7 +49,7 @@ dependencies:
     [MathComp](https://math-comp.github.io)
 - opam:
     name: rocq-mathcomp-analysis
-    version: '{>= "1.19.0"}'
+    version: '{>= "1.20.0"}'
   description: |-
     [MathComp Analysis](https://github.com/math-comp/analysis)
 - opam:
@@ -65,7 +65,7 @@ dependencies:
 # For PoS-Nsb
 - opam:
     name: rocq-mathcomp-analysis-stdlib
-    version: '{>= "1.19.0"}'
+    version: '{>= "1.20.0"}'
   description: |-
     [MathComp Analysis Stdlib compatibility](https://github.com/math-comp/analysis)
 - opam:

@@ -483,7 +483,8 @@ Import MeasurableR.
 
 Lemma expectation_power_measure_sum n (X : n.-tuple {RV P >-> R}) :
     [set` X] `<=` Lfun P 1 ->
-  'E_(\X_n P)[\sum_(i < n) Tnth X i] = \sum_(i < n) 'E_P[(tnth X i)].
+  'E_(\X_n P)[EFin \o (\sum_(i < n) Tnth X i)%R] =
+  \sum_(i < n) 'E_P[EFin \o tnth X i].
 Proof.
 move=>/= bX.
 rewrite (_ : \sum_(i < n) Tnth X i = \sum_(Xi <- [seq Tnth X i | i in 'I_n]) Xi)%R.
@@ -510,7 +511,7 @@ Lemma expectation_prod_meas2 d1 (T1 : measurableType d1)
   (X : _ -> _) \in Lfun P1 1  ->
   (Y : _ -> _) \in Lfun P2 1 ->
   let XY := fun (x : T1 * T2) => (X x.1 * Y x.2)%R in
-  'E_(P1 \x^ P2)[XY] = 'E_P1[X] * 'E_P2[Y].
+  'E_(P1 \x^ P2)[EFin \o XY] = 'E_P1[EFin \o X] * 'E_P2[EFin \o Y].
 Proof.
 move=> /[dup]lX /sub_Lfun_mfun +/[dup]lY /sub_Lfun_mfun.
 rewrite !inE/= => mX mY.
@@ -532,7 +533,6 @@ rewrite -integral12_prod_meas2/=.
     rewrite ge0_integralZr//.
       apply/measurable_EFinP => //.
       by apply/measurableT_comp.
-      by apply: integral_ge0.
     rewrite lte_mul_pinfty//.
     - exact: integral_ge0.
     - exact/integrable_fin_num/Lfun1_integrable/Lfun_norm.
@@ -558,10 +558,11 @@ Import MeasurableR.
 
 Lemma expectation_power_measure_prod n (X : n.-tuple {RV P >-> R}) :
     [set` X] `<=` Lfun P 1 ->
-  'E_(\X_n P)[ \prod_(i < n) Tnth X i] = \prod_(i < n) 'E_P[ (tnth X i) ].
+  'E_(\X_n P)[EFin \o (\prod_(i < n) Tnth X i)%R] =
+  \prod_(i < n) 'E_P[EFin \o tnth X i].
 Proof.
 elim: n X => [X|n IH X] LfunX/=.
-  by rewrite !big_ord0 expectation_cst.
+  by rewrite !big_ord0 (_ : _ \o _ = cst 1)// expectation_cst.
 rewrite unlock /expectation.
 rewrite [X in integral X](_ : _ = \X_n.+1 P)//.
 pose F : n.+1.-tuple T -> R := (\prod_(i < n.+1) Tnth X i)%R.
@@ -617,7 +618,8 @@ have ? : \int[\X_n P]_x0 (\prod_(i < n) tnth X (lift ord0 i) (tnth x0 i))%:E < +
         \prod_(i < n) tnth (behead_tuple X) i (tnth x i))%R.
       by apply: eq_bigr => i _; rewrite (tuple_eta X) tnthS -tuple_eta.
     over.
-  rewrite /= -(_ : 'E_(\X_n P)[\prod_(i < n) Tnth (behead_tuple X) i]%R
+  rewrite /= -(_ :
+      'E_(\X_n P)[EFin \o (\prod_(i < n) Tnth (behead_tuple X) i)%R]
       = \int[\X_n P]_x _).
     by rewrite unlock fct_prodE.
   rewrite IH.
@@ -664,7 +666,7 @@ rewrite /= integralZr//; first exact/Lfun1_integrable/LfunX/mem_tnth.
 rewrite fineK.
   by rewrite fin_num_abs; apply/abse_integralP => //; exact/measurable_EFinP.
 rewrite [X in _ * X](_ : _ =
-    'E_(\X_n P)[\prod_(i < n) Tnth (behead X) i])%R.
+    'E_(\X_n P)[EFin \o (\prod_(i < n) Tnth (behead X) i)%R]).
   rewrite [in RHS]unlock /Tnth.
   apply: eq_integral => x _.
   rewrite fct_prodE; congr (_%:E).
@@ -718,7 +720,7 @@ by rewrite /distribution /= => <-.
 Qed.
 
 Lemma bernoulli_expectation (X : bernoulliRV P p) :
-  'E_P[bool_to_real R X] = p%:E.
+  'E_P[EFin \o bool_to_real R X] = p%:E.
 Proof.
 rewrite unlock.
 rewrite -(@ge0_integral_distribution _ _ _ _ _ _ X (EFin \o GRing.natmul 1))//.
@@ -749,7 +751,7 @@ Definition trial_value n (X : n.-tuple {RV P >-> _})
 Definition bool_trial_value n := @trial_value n \o @real_of_bool n.
 
 Lemma expectation_bernoulli_trial n (X : n.-tuple (bernoulliRV P p)) :
-  'E_(\X_n P)[bool_trial_value X] = (n%:R * p)%:E.
+  'E_(\X_n P)[EFin \o bool_trial_value X] = (n%:R * p)%:E.
 Proof.
 rewrite expectation_power_measure_sum.
   by move=> Xi /tnthP [i] ->; rewrite tnth_map; apply: Lfun_bernoulli.
@@ -771,9 +773,9 @@ Lemma bernoulli_trial_mmt_gen_fun n (X_ : n.-tuple (bernoulliRV P p)) (t : R) :
 Proof.
 pose mmtX (i : 'I_n) : {RV P >-> R : realType} :=
   expR \o t \o* bool_to_real R (tnth X_ i).
-transitivity ('E_(\X_n P)[ \prod_(i < n) Tnth (mktuple mmtX) i ]).
+transitivity ('E_(\X_n P)[EFin \o (\prod_(i < n) Tnth (mktuple mmtX) i)%R]).
   congr expectation => /=; apply: funext => x/=.
-  rewrite fct_sumE big_distrl/= expR_sum [in RHS]fct_prodE.
+  rewrite fct_sumE big_distrl/= expR_sum [in RHS]fct_prodE; congr (_%:E).
   apply: eq_bigr => i _.
   by rewrite /Tnth !tnth_map /mmtX/= tnth_ord_tuple.
 rewrite expectation_power_measure_prod.
@@ -830,7 +832,7 @@ Qed.
 Lemma mmt_gen_fun_expectation n (X_ : n.-tuple (bernoulliRV P p)) (t : R) :
   (0 <= t)%R ->
   let X := bool_trial_value X_ : {RV \X_n P >-> R : realType} in
-  'M_(\X_n P) X t <= expeR ('E_(\X_n P)[X] * (expR t - 1)%:E).
+  'M_(\X_n P) X t <= expeR ('E_(\X_n P)[EFin \o X] * (expR t - 1)%:E).
 Proof.
 move=> t0 /=; have /andP[p0 p1] := p01.
 rewrite binomial_mmt_gen_fun// expectation_bernoulli_trial//.
@@ -852,7 +854,7 @@ Hypothesis p01 : (0 <= p <= 1)%R.
 Lemma end_thm24 n (X_ : n.-tuple (bernoulliRV P p)) (t delta : R) :
   (0 < delta)%R ->
   let X := bool_trial_value X_ in
-  let mu := 'E_(\X_n P)[X] in
+  let mu := 'E_(\X_n P)[EFin \o X] in
   let t := ln (1 + delta) in
   (expR (expR t - 1) `^ fine mu)%:E *
     (expR (- t * (1 + delta)) `^ fine mu)%:E <=
@@ -870,13 +872,13 @@ Qed.
 Theorem sampling_ineq1 n (X_ : n.-tuple (bernoulliRV P p)) (delta : R) :
   (0 < delta)%R ->
   let X := bool_trial_value X_ in
-  let m := 'E_(\X_n P)[X] in
+  let m := 'E_(\X_n P)[EFin \o X] in
   (\X_n P) [set i | X i >= (1 + delta) * fine m]%R <=
   ((expR delta / ((1 + delta) `^ (1 + delta))) `^ (fine m))%:E.
 Proof.
 rewrite /= => delta0.
 set X := bool_trial_value X_.
-set m := 'E_(\X_n P)[X].
+set m := 'E_(\X_n P)[EFin \o X].
 set t := ln (1 + delta).
 have t0 : (0 < t)%R by rewrite ln_gt0// ltrDl.
 apply: (le_trans (chernoff _ _ t0)).
@@ -891,7 +893,7 @@ Qed.
 
 Section xlnx_bounding.
 Local Open Scope ring_scope.
-Local Arguments derive_val {R V W a v f df}.
+Local Arguments derive_val {d R V d' W a v f df}.
 
 Let f (x : R) := x ^+ 2 - 2 * x * ln x.
 
@@ -960,13 +962,13 @@ Import MeasurableR.
 Theorem sampling_ineq3 n (X_ : n.-tuple (bernoulliRV P p)) (delta : R) :
   (0 < delta < 1)%R ->
   let X := bool_trial_value X_ : {RV \X_n P >-> R} in
-  let mu := 'E_(\X_n P)[X] in
+  let mu := 'E_(\X_n P)[EFin \o X] in
   (\X_n P) [set i | X i <= (1 - delta) * fine mu]%R <=
     (expR (-(fine mu * delta ^+ 2) / 2)%R)%:E.
 Proof.
 move=> /andP[delta0 delta1] /=.
 set X := bool_trial_value X_ : {RV \X_n P >-> R : realType}.
-set mu := 'E_(\X_n P)[X].
+set mu := 'E_(\X_n P)[EFin \o X].
 have /andP[p0 p1] := p01.
 apply: (@le_trans _ _
     ((expR (- delta) / ((1 - delta) `^ (1 - delta))) `^ (fine mu))%:E).
@@ -982,11 +984,12 @@ apply: (@le_trans _ _
   have ln1delta : (t < 0)%R.
     by rewrite ln_lt0// subr_gt0 delta1/= ltrBlDl ltrDr.
   have {H1}-> := H1 _ ln1delta.
-  apply: (@le_trans _ _ ((fine 'E_(\X_n P)[normr \o expR \o t \o* X])
+  apply: (@le_trans _ _
+      ((fine 'E_(\X_n P)[EFin \o (normr \o expR \o t \o* X)])
       / (expR (t * (1 - delta) * fine mu)))%:E).
     rewrite EFinM lee_pdivlMr ?expR_gt0// muleC fineK.
       rewrite norm_expR.
-      have -> : 'E_(\X_n P)[expR \o t \o* X] = 'M_(\X_n P) X t by [].
+      have -> : 'E_(\X_n P)[EFin \o (expR \o t \o* X)] = 'M_(\X_n P) X t by [].
       by rewrite binomial_mmt_gen_fun.
     apply: (@markov _ _ _ (\X_n P) (expR \o t \o* X) id
       (expR (t * (1 - delta) * fine mu))%R _ _ _ _) => //.
@@ -994,7 +997,7 @@ apply: (@le_trans _ _
   apply: (@le_trans _ _ ((expR ((expR t - 1) * fine mu))
       / (expR (t * (1 - delta) * fine mu)))%:E).
     rewrite norm_expR lee_fin ler_wpM2r ?invr_ge0 ?expR_ge0//.
-    have -> : 'E_(\X_n P)[expR \o t \o* X] = 'M_(\X_n P) X t by [].
+    have -> : 'E_(\X_n P)[EFin \o (expR \o t \o* X)] = 'M_(\X_n P) X t by [].
     rewrite binomial_mmt_gen_fun//.
     rewrite /mu /X expectation_bernoulli_trial//.
     rewrite !lnK ?posrE ?subr_gt0//.
@@ -1119,7 +1122,7 @@ Local Open Scope ereal_scope.
 (* [Theorem 2.5, Rajani] *)
 Theorem sampling_ineq2 n (X_ : n.-tuple (bernoulliRV P p)) (delta : R) :
   let X := bool_trial_value X_ in
-  let mu := 'E_(\X_n P)[X] in
+  let mu := 'E_(\X_n P)[EFin \o X] in
   (0 < n)%N ->
   (0 < delta < 1)%R ->
   (\X_n P) [set i | X i >= (1 + delta) * fine mu]%R <=

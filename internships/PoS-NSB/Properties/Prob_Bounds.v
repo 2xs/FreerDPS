@@ -182,7 +182,7 @@ Les opérateurs de comparaisons : < > <= >= sont aussi spécifiques par types il
   complémentaire de proba (1 - X) pour la borne sur les
 lucky slots*)
 Let XLS := bool_trial_value LS.
-Let muLS := 'E_(\X_Sc P)[XLS].
+Let muLS := 'E_(\X_Sc P)[EFin \o XLS].
 Lemma complementary_specialized_LS :
   (\X_Sc P) [set i | ~~ (XLS i <= (1 - deltaLs) * fine muLS)%R ]%R
   =
@@ -211,7 +211,7 @@ by rewrite complementary_Ls_Bound -leeN2; exact: leeD2l.
 Qed.
 
 Let XSS := bool_trial_value SS.
-Let muSS := 'E_(\X_Sc P)[XSS].
+Let muSS := 'E_(\X_Sc P)[EFin \o XSS].
 (*Lemme qui fait sortir la négation de la condition de l'ensemble en une forme
   complémentaire de proba (1 - X) pour la borne sur les
 super slots*)
@@ -245,7 +245,7 @@ Qed.
 
 
 Let XAS := bool_trial_value AS.
-Let muAS := 'E_(\X_Sc P)[XAS].
+Let muAS := 'E_(\X_Sc P)[EFin \o XAS].
 (*Lemme qui fait sortir la négation de la condition de l'ensemble en une forme
   complémentaire de proba (1 - X) pour la borne sur les
 adversarial slots*)
@@ -454,23 +454,25 @@ Hypothesis As_r_range_link :
   *)
 Hypothesis w_cq_bound : forall a b (Hab : (a < b)%N) (Hb : (b <= Sc)%N),
     (ds <= b - a)%N ->
-((1 + deltaAs) * fine 'E_(\X_(b - a) P)[bool_trial_value (AS_sub Hab Hb)]
+((1 + deltaAs) *
+   fine 'E_(\X_(b - a) P)[EFin \o bool_trial_value (AS_sub Hab Hb)]
      + w_cq%:R
       <=
- (1 - deltaLs) * fine 'E_(\X_(b - a) P)[bool_trial_value (LS_sub Hab Hb)])%R.
+ (1 - deltaLs) *
+   fine 'E_(\X_(b - a) P)[EFin \o bool_trial_value (LS_sub Hab Hb)])%R.
 
 (*there is enough lucky slots*)
 Definition LS_good_event_CQ (a b : nat) (Hab : (a < b)%N) (Hb : (b <=
   Sc)%N) :=
   let X' := bool_trial_value (LS_sub Hab Hb) in
-  let muLS := 'E_(\X_(b - a)%N P)[X'] in
+  let muLS := 'E_(\X_(b - a)%N P)[EFin \o X'] in
   [set r | (1 - deltaLs) * fine muLS < X' r].
 
 (* there is a satisfying number of adversarial slots*)
 Definition AS_good_event_CQ (a b : nat) (Hab : (a < b)%N) (Hb : (b <=
   Sc)%N) :=
   let X' := bool_trial_value (AS_sub Hab Hb) in
-  let muAS := 'E_(\X_(b - a)%N P)[X'] in
+  let muAS := 'E_(\X_(b - a)%N P)[EFin \o X'] in
   [set r | (1 + deltaAs) * fine muAS > X' r].
 (*conjonction entre les deux intervalles probabilistes sur les lucky slots
   et les adversarial slots sur un intervalle [a,b)*)
@@ -545,10 +547,10 @@ have [/= Hw] := w_cq_bound Hab Hb Hsize.
   (*transformation de l'inégalité entre entiers naturels en une inégalités
     de réels*)
   (*définitions et application d'alias pour simplifier l'affichage*)
-set muAS_sub := fine 'E_(\X_(b - a) P)[(\sum_(i < b - a) Tnth (real_of_bool
-    (AS_sub Hab Hb)) i)].
-set muLS_sub := fine 'E_(\X_(b - a) P)[(\sum_(i < b - a) Tnth (real_of_bool
-    (LS_sub Hab Hb)) i)].
+set muAS_sub := fine 'E_(\X_(b - a) P)[EFin \o
+    (\sum_(i < b - a) Tnth (real_of_bool (AS_sub Hab Hb)) i)].
+set muLS_sub := fine 'E_(\X_(b - a) P)[EFin \o
+    (\sum_(i < b - a) Tnth (real_of_bool (LS_sub Hab Hb)) i)].
 have Htrans1 := le_lt_trans Hw HLS.
 have HASw : (| adv_slots_range a b |)%:R + w_cq%:R < (1 + deltaAs) *
     muAS_sub + w_cq%:R by rewrite ltrD2r.
@@ -617,7 +619,7 @@ Lemma LS_measurable_good_event_CQ (a b : nat) (Hab : (a < b)%N) (Hb : (b
 Proof.
   rewrite /LS_good_event_CQ.
   set X' := bool_trial_value (LS_sub Hab Hb).
-  set mu := 'E_(\X_(b - a) P)[X'].
+  set mu := 'E_(\X_(b - a) P)[EFin \o X'].
   set B := (1 - deltaLs) * fine mu.
   rewrite set_lt_eq_neg_le.
   apply: measurableC.
@@ -633,7 +635,7 @@ Lemma AS_measurable_good_event_CQ (a b : nat) (Hab : (a < b)%N) (Hb : (b
 Proof.
 rewrite /AS_good_event_CQ.
 set X' := bool_trial_value (AS_sub Hab Hb).
-set mu := 'E_(\X_(b - a) P)[X'].
+set mu := 'E_(\X_(b - a) P)[EFin \o X'].
 set B := (1 + deltaAs) * fine mu.
 rewrite set_lt_as_compl_ge.
 have -> : [set r | ~~ (B <= X' r)] = ~` [set r | B <= X' r]
@@ -724,8 +726,8 @@ Context (a b : nat) (Hab : (a < b)%N) (Hb : (b <= Sc)%N).
 
 Let XLS' := bool_trial_value (LS_sub Hab Hb).
 Let XAS' := bool_trial_value (AS_sub Hab Hb).
-Let muLS' := 'E_(\X_(b - a)%N P)[XLS'].
-Let muAS' := 'E_(\X_(b - a)%N P)[XAS'].
+Let muLS' := 'E_(\X_(b - a)%N P)[EFin \o XLS'].
+Let muAS' := 'E_(\X_(b - a)%N P)[EFin \o XAS'].
 
 (*preuve pour l'instant inutile mais à potentiellement exploiter plus
   tard, dit que si l'esperance de LS est strictement plus
