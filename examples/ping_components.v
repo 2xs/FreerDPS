@@ -153,8 +153,7 @@ rewrite freer_to_hoare_bindE; split; first by rewrite pre_recv.
 by case=> [[]|]; rewrite pre_ret.
 Qed.
 Theorem client_correct :
-  correct_component client (no_contract CLIENT) client_c
-    (fun=> chan_inv).
+  correct_component client (no_contract CLIENT) client_c (fun=> chan_inv).
 Proof.
 move=> ? ns inv ? cmd _; split;
   first exact: pre_client.
@@ -183,9 +182,9 @@ Proof. by case: cmd; exact: syn_s_p. Qed.
 
 Lemma pre_server T (cmd : SERVER T) ns : pre (server_c |~ server cmd) ns.
 Proof. by case: cmd; rewrite s_p_respect. Qed.
+
 Theorem server_correct :
-  correct_component server (no_contract SERVER) server_c
-    (fun=> chan_inv).
+  correct_component server (no_contract SERVER) server_c (fun=> chan_inv).
 Proof.
 move=> ? ns inv ? cmd _; split;
   first exact: pre_server.
