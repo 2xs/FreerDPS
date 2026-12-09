@@ -48,7 +48,7 @@ Context {Chan Apis ProtoF : effect}.
 Context `{Hchan : NETWORK side ;; FlipEff -<< Chan}.
 Context `{Happ : socket_api msg Client ;; socket_api msg Server -<< Apis}.
 Context `{Hproto : Apis ;; Chan -<< ProtoF}.
-Context {M : inductiveFreerMonad ProtoF} (p : {prob R}).
+Context {M : freerMonad ProtoF} (p : {prob R}).
 
 Definition lossy_contract : contract ProtoF net_state :=
   (client_c -^- server_c) -^- channel_c.
@@ -290,7 +290,7 @@ Qed.
 Lemma h_flip q : h (inj (flipe q)) = bcoin q.
 Proof. exact: prob_handler_flip. Qed.
 
-Context (M : inductiveFreerMonad ProtoF) (p : {prob R}).
+Context (M : freerMonad ProtoF) (p : {prob R}).
 
 Lemma put_transmit ns s d :
   put ns >> denote _ h _ (transmit (M := M) p s d) =

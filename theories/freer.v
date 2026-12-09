@@ -32,8 +32,6 @@ Local Open Scope monae_scope.
     to interpret impure computations within Coq, providing an operational
     semantics for [F]. *)
 
-(** We then provide the necessary instances of the <<coq-prelude>> Monad
-    typeclasses hierarchy. *)
 (* model of the freer monad *)
 Module FreerMonadModel.
 Section freer.
@@ -179,47 +177,6 @@ End freer.
 End Freer.
 HB.export Freer.
 
-
-HB.mixin Record isMonadFreerInductive
-    (F : effect) (M : UU0 -> UU0) of MonadFreer F M := {
-  f_ind : forall (P : forall A : UU0, (M A -> Prop)),
-    (forall (A : UU0) (x : A), P A (Ret x)) ->
-    (forall (A B : UU0) (cmd : F A) (k : A -> M B),
-      (forall x : A, P B (k x)) ->
-      P B (trigger A cmd >>= k)) ->
-    forall (A : UU0) (p : M A), P A p
-}.
-
-#[short(type=inductiveFreerMonad)]
-HB.structure Definition MonadFreerInductive (F : effect) :=
-  {M of isMonadFreerInductive F M & isMonadFreer F M &
-        isMonad M & isFunctor M}.
-
-Module FreerInductionModel.
-Section Model.
-Variable F : effect.
-
-Import FreerMonadModel.
-
-Abbreviation acto := (@freer F).
-
-Let freer_induction : forall (P : forall A : UU0, acto A -> Prop),
-  (forall (A : UU0) (x : A), P A (Ret x)) ->
-  (forall (A B : UU0) (cmd : F A) (k : A -> acto B),
-    (forall x : A, P B (k x)) ->
-    P B (trigger A cmd >>= k)) ->
-  forall (A : UU0) (p : acto A), P A p.
-Proof.
-by move=> P + + A p; elim: p=> //= ??? ih ? H';apply/H'=>?; exact: ih.
-Qed.
-
-HB.instance Definition _ :=
-  isMonadFreerInductive.Build F acto freer_induction.
-
-End Model.
-End FreerInductionModel.
-HB.export FreerInductionModel.
-
 Lemma denote_if : forall (F : effect) (M : freerMonad F) (cm : monad)
    (h : F ~~> cm) X (m m' : M X) b,
   denote cm h X (if b then m else m') =
@@ -240,23 +197,54 @@ by apply/funext=> x; rewrite compE denote_if;
   rewrite denote_bind denote_trigger.
 Qed.
 
-Lemma denote_ind {Fx : effect} {M : inductiveFreerMonad Fx}
-  : forall (N : monad) (handler : Fx ~~> N)
-    (P : forall A : UU0, (N A) -> Prop),
-    (forall (A : UU0) (x : A), P A (Ret x)) ->
-    (forall (A B : UU0) (h : N A) (k : A -> N B),
-      P A h ->
-      (forall x : A, P B (k x)) ->
-      P B (h >>= k)) ->
-    (forall (A : UU0) (cmd : Fx A), P A (handler A cmd)) ->
-    forall (A : UU0) (p : M A), P A (denote N handler A p).
+Section denote_ind.
+Context {Fx : effect} {M : freerMonad Fx} (N : monad) (handler : Fx ~~> N).
+Variable P : forall A : UU0, N A -> Prop.
+Hypothesis P_ret : forall (A : UU0) (x : A), P (Ret x).
+Hypothesis P_bind : forall (A B : UU0) (h : N A) (k : A -> N B),
+  P h -> (forall x : A, P (k x)) -> P (h >>= k).
+Hypothesis P_handler : forall (A : UU0) (cmd : Fx A), P (handler cmd).
+
+Let acto (A : UU0) : UU0 := {n : N A | P n}.
+
+Let acto_inj (A : UU0) (m n : acto A) : sval m = sval n -> m = n.
+Proof. by move=> mn; apply: eq_sig_hprop=> // ?; exact: Prop_irrelevance. Qed.
+
+Let ret : idfun ~~> acto := fun A x => exist _ (Ret x) (P_ret x).
+
+Let bind A B (m : acto A) (f : A -> acto B) : acto B :=
+  exist _ (sval m >>= fun x => sval (f x))
+    (P_bind (svalP m) (fun x => svalP (f x))).
+
+Let left_neutral : BindLaws.left_neutral bind ret.
+Proof. by move=> A B a f; apply: acto_inj; rewrite /= bindretf. Qed.
+
+Let right_neutral : BindLaws.right_neutral bind ret.
+Proof. by move=> A m; apply: acto_inj; rewrite /= bindmret. Qed.
+
+Let assoc : BindLaws.associative bind.
+Proof. by move=> A B C m f g; apply: acto_inj; rewrite /= bindA. Qed.
+
+Let acto_monad : monad := HB.pack_for monad acto
+  (isMonad_ret_bind.Build acto left_neutral right_neutral assoc).
+
+Let h : Fx ~~> acto_monad := fun A cmd => exist _ _ (P_handler cmd).
+
+Let sval_bind A B (m : acto_monad A) (f : A -> acto_monad B) :
+  sval (m >>= f) = sval m >>= fun x => sval (f x).
+Proof. by []. Qed.
+
+Lemma denote_ind (A : UU0) (p : M A) : P (denote N handler A p).
 Proof.
-move=> ?? P? Hb *;
-apply: (f_ind (fun X => P X \o (denote _ _ X))) => *;
-  rewrite compE.
-- by rewrite denote_ret.
-- by rewrite denote_bind denote_trigger; exact: Hb.
+have <- := @denote_unique Fx M N handler
+  (fun X m => sval (denote acto_monad h X m)).
+- by move=> X x; rewrite denote_ret.
+- by move=> X Y m f; rewrite denote_bind sval_bind.
+- by move=> X cmd; rewrite denote_trigger.
+exact: svalP.
 Qed.
+End denote_ind.
+Arguments denote_ind [Fx M N handler P] _ _ _ [A] p.
 
 Lemma denote_retry_until {Fx : effect} {M : freerMonad Fx} {N : monad}
     (h : Fx ~~> N) {A : UU0} (stop : pred A) (run : M A) fuel :

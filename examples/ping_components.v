@@ -152,15 +152,8 @@ case: cmd=> /=; first by rewrite pre_send.
 rewrite freer_to_hoare_bindE; split; first by rewrite pre_recv.
 by case=> [[]|]; rewrite pre_ret.
 Qed.
-End c_s.
-
-Section c_inv_s.
-Context {Fx : effect} `{socket_api msg Client -< Fx}.
-Context {M : inductiveFreerMonad Fx}.
-
 Theorem client_correct :
-  correct_component (client (M := M)) (no_contract CLIENT) client_c
-    (fun=> chan_inv).
+  correct_component client (no_contract CLIENT) client_c (fun=> chan_inv).
 Proof.
 move=> ? ns inv ? cmd _; split;
   first exact: pre_client.
@@ -168,7 +161,7 @@ move=> t ns' run; split=> //.
 exact/socket_run_preserves_inv/inv/run/pre_client.
 Qed.
 
-End c_inv_s.
+End c_s.
 
 #[export] Hint Extern 0 (providesOnlyF answer) =>
   solve [exact: (syn_client ANSWER)] : core.
@@ -189,25 +182,19 @@ Proof. by case: cmd; exact: syn_s_p. Qed.
 
 Lemma pre_server T (cmd : SERVER T) ns : pre (server_c |~ server cmd) ns.
 Proof. by case: cmd; rewrite s_p_respect. Qed.
-End s_s.
-
-#[export] Hint Extern 0 (providesOnlyF (@server _ _ _ _ _)) =>
-  solve [exact: syn_server] : core.
-
-Section s_inv_s.
-Context {Fx : effect} `{socket_api msg Server -< Fx}.
-Context {M : inductiveFreerMonad Fx}.
 
 Theorem server_correct :
-  correct_component (server (M := M)) (no_contract SERVER) server_c
-    (fun=> chan_inv).
+  correct_component server (no_contract SERVER) server_c (fun=> chan_inv).
 Proof.
 move=> ? ns inv ? cmd _; split;
   first exact: pre_server.
 move=> t ns' run; split=> //.
 exact/socket_run_preserves_inv/inv/run/pre_server.
 Qed.
-End s_inv_s.
+End s_s.
+
+#[export] Hint Extern 0 (providesOnlyF (@server _ _ _ _ _)) =>
+  solve [exact: syn_server] : core.
 
 Section proto_s.
 Context {Fx Fout : effect} `{Fout -<? Fx} {M : freerMonad Fx}.
@@ -309,13 +296,6 @@ Proof.
 by case: cmd r=> [|fuel] r; last apply: post_retry_until; exact: post_round.
 Qed.
 
-End proto_empty.
-
-Section proto_correct.
-Context {ProtoF : effect}.
-Context `{socket_api msg Client ;; socket_api msg Server -<< ProtoF}.
-Context {M : inductiveFreerMonad ProtoF}.
-
 Lemma client_ping_correct :
   correct_component (client (M := M)) (no_contract CLIENT) ping_contract
     (fun=> chan_inv).
@@ -341,7 +321,7 @@ split=> // t ns' run; have [_ cinv'] := ping_post t ns' run.
 by split=> //; split=> //; exact: post_ping_with pinv run.
 Qed.
 
-End proto_correct.
+End proto_empty.
 
 (** * Probability of Success *)
 

@@ -159,20 +159,18 @@ apply: k_preserves.
 by move: h_pre h_post Hsafe; exact: h_preserves.
 Qed.
 
-Lemma denote_preserves_invariant {Fx : effect} {M : inductiveFreerMonad Fx}
+Lemma denote_preserves_invariant {Fx : effect} {M : freerMonad Fx}
   {S : UU0} (invariant : set S) (handler : Fx ~~> hoare S) (A : UU0) (p : M A) :
   (forall (X : Type) (cmd : Fx X),
     preserves_invariant invariant (handler _ cmd)) ->
   preserves_invariant invariant
     (denote (hoare S) handler A p).
 Proof.
-move=> H s a s'.
-apply: (@denote_ind _ _ _ _  (fun X => preserves_invariant invariant)).
-- move=> X x.
-  exact: preserves_invariant_ret.
-- move=> X Y h k h_preserves k_preserves.
-  exact: preserves_invariant_bind h_preserves k_preserves.
-- exact: H.
+move=> handler_inv.
+elim/denote_ind: _.
+- by move=> X x; exact: preserves_invariant_ret.
+- by move=> X Y h k; exact: preserves_invariant_bind.
+- exact: handler_inv.
 Qed.
 
 Section hoare_of_contract.
@@ -309,7 +307,7 @@ End RetryFacts.
 End GenericToHoareSection.
 
 Lemma to_hoare_preserves_invariant {Fx F : effect} `{F -<? Fx}
-  {M : inductiveFreerMonad Fx} {S : Type}
+  {M : freerMonad Fx} {S : Type}
   (invariant : set S) (c : contract F S)
   (handler_preserves : forall (A : UU0) (cmd : Fx A),
     preserves_invariant invariant (hoare_of_contract c cmd)) (A : UU0) (p : M A) :

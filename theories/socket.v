@@ -108,27 +108,6 @@ case: cmd x=> [d' m'|s'] x /= => [sendable|_].
 exact: queues_inv_consume.
 Qed.
 
-(* A program over a socket keeps [queues_inv may_send]. *)
-Section socket_inv.
-Context (may_send : endpoint -> endpoint -> msg -> bool) (e : endpoint).
-Context {Fx : effect} `{socket_api e -< Fx} {M : inductiveFreerMonad Fx}.
-
-Lemma socket_preserves_inv X (cmd : Fx X) :
-  preserves_invariant (queues_inv may_send)
-    (hoare_of_contract (socket_c may_send e) cmd).
-Proof.
-move=> s r s' /=; rewrite /gen_requirement /gen_state_update /gen_promise.
-case: (prj cmd)=> [s_cmd|]; last by move=> _ [->].
-exact: (socket_handler_preserves_inv (cmd := s_cmd)).
-Qed.
-
-Lemma socket_run_preserves_inv A (p : M A) :
-  preserves_invariant (queues_inv may_send) (socket_c may_send e |~ p).
-Proof.
-by apply: to_hoare_preserves_invariant=> *; exact: socket_preserves_inv.
-Qed.
-End socket_inv.
-
 Section socket_syntax.
 Context {Fx : effect} (e : endpoint) `{socket_api e -< Fx}.
 Context {M : freerMonad Fx}.
@@ -165,6 +144,16 @@ Lemma post_recvP s qs r qs' :
   post (c |~ (ptrigger (RECV e s) : M (option msg))) qs r qs' <->
   qs' = consume_queue s e qs /\ r = qs s e.
 Proof. exact: post_to_hoare_triggerP. Qed.
+
+(* A program over a socket keeps [queues_inv may_send]. *)
+Lemma socket_run_preserves_inv A (p : M A) :
+  preserves_invariant (queues_inv may_send) (c |~ p).
+Proof.
+apply: to_hoare_preserves_invariant=> X cmd s r s' /=.
+rewrite /gen_requirement /gen_state_update /gen_promise.
+case: (prj cmd)=> [s_cmd|]; last by move=> _ [->].
+exact: (socket_handler_preserves_inv (cmd := s_cmd)).
+Qed.
 End socket_hoare.
 
 End sock_s.
