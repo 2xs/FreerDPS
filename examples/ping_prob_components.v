@@ -387,7 +387,9 @@ Lemma lossy_ping_success_probability :
   put empty_net >> bcoin (p_exchange_once p%:num.~%:i01).
 Proof.
 rewrite success_ofE -bindA denote_lossy_ping bindA -success_ofE.
-by rewrite -ping_pong_successE ping_pong_success_probability.
+rewrite -ping_pong_successE ping_pong_success_probability.
+rewrite /p_exchange_once.
+done.
 Qed.
 
 Lemma lossy_ping_retry_success_probability fuel :
@@ -395,7 +397,9 @@ Lemma lossy_ping_retry_success_probability fuel :
   put empty_net >> bcoin (p_exchanges p%:num.~%:i01 fuel).
 Proof.
 rewrite success_ofE -bindA denote_lossy_pings bindA -success_ofE.
-by rewrite -ping_pongs_successE ping_pong_retry_success_probability.
+rewrite -ping_pongs_successE ping_pong_retry_success_probability.
+rewrite /p_exchanges.
+done.
 Qed.
 
 Theorem lossy_ping_hoare_and_prob :
@@ -403,10 +407,16 @@ Theorem lossy_ping_hoare_and_prob :
     (fun _ ns => chan_inv ns /\ ping_inv ns) /\
   prob_correct_component (N := N) lossy_ping lossy_contract res
     empty_net (ref_ping_pong p).
+(* todo: move ref to bcoin instead. *)
 Proof.
 split; first exact: lossy_ping_correct.
+(* by move=> _ [|fuel];
+  [ exact: lossy_ping_success_probability
+  | exact: lossy_ping_retry_success_probability ]. *)
 by move=> _ [|fuel]; [exact: denote_lossy_ping | exact: denote_lossy_pings].
 Qed.
 
 End shared_channel.
+
+Check lossy_ping_hoare_and_prob.
 End SharedChannel.
