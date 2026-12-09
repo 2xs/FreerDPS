@@ -146,18 +146,13 @@ Lemma post_recvP s qs r qs' :
 Proof. exact: post_to_hoare_triggerP. Qed.
 
 (* A program over a socket keeps [queues_inv may_send]. *)
-Lemma socket_preserves_inv X (cmd : Fx X) :
-  preserves_invariant (queues_inv may_send) (hoare_of_contract c cmd).
-Proof.
-move=> s r s' /=; rewrite /gen_requirement /gen_state_update /gen_promise.
-case: (prj cmd)=> [s_cmd|]; last by move=> _ [->].
-exact: (socket_handler_preserves_inv (cmd := s_cmd)).
-Qed.
-
 Lemma socket_run_preserves_inv A (p : M A) :
   preserves_invariant (queues_inv may_send) (c |~ p).
 Proof.
-by apply: to_hoare_preserves_invariant=> *; exact: socket_preserves_inv.
+apply: to_hoare_preserves_invariant=> X cmd s r s' /=.
+rewrite /gen_requirement /gen_state_update /gen_promise.
+case: (prj cmd)=> [s_cmd|]; last by move=> _ [->].
+exact: (socket_handler_preserves_inv (cmd := s_cmd)).
 Qed.
 End socket_hoare.
 

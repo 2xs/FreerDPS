@@ -208,13 +208,10 @@ Opaque open_door.
 Opaque Nat.ltb.
 Opaque door_state.
 
-Lemma doors_trigger_preserves_safe
-    {a : Type} (cmd : Fx a) (s : state) (x : a) (s' : state) :
-  pre (doors_c |~ (ptrigger cmd : M _)) s ->
-  post (doors_c |~ (ptrigger cmd : M _)) s x s' ->
-  not_both_open s -> not_both_open s'.
+Lemma doors_run_preserves_safe {A : Type} (p : M A) :
+  preserves_invariant not_both_open (doors_c |~ p).
 Proof.
-rewrite to_hoare_triggerE /=.
+apply: to_hoare_preserves_invariant=> X cmd s x s' /=.
 rewrite /gen_requirement /gen_state_update /gen_promise.
 case: prj=> [door_op |_ [ -> _ //]] /=.
 move: door_op x; case=> d /= [] caller [-> _] _ //.
@@ -223,23 +220,6 @@ move: caller.
 rewrite tog_equ_1 tog_equ_2 negbK.
 case: (door_state (opposite_door _)) => /=; rewrite ?orbF ?orbT//.
 exact.
-Qed.
-
-Lemma doors_handler_preserves_safe {a : Type} (cmd : Fx a) :
-  preserves_invariant not_both_open (hoare_of_contract doors_c cmd).
-Proof.
-move=> witness result witness' hpre hpost.
-apply: doors_trigger_preserves_safe;
-  rewrite to_hoare_triggerE.
-- exact: hpre.
-- exact: hpost.
-Qed.
-
-Lemma doors_run_preserves_safe {A : Type} (p : M A) :
-  preserves_invariant not_both_open (doors_c |~ p).
-Proof.
-by apply: to_hoare_preserves_invariant=> *;
-  exact: doors_handler_preserves_safe.
 Qed.
 
 Lemma respectful_run_inv {A : Type} (p : M A)
