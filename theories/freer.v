@@ -250,7 +250,7 @@ have <- := @denote_unique Fx M N handler
 exact: svalP.
 Qed.
 End denote_ind.
-Arguments denote_ind {Fx M} [N handler P] _ _ _ [A] p.
+Arguments denote_ind [Fx M N handler P] _ _ _ [A] p.
 
 Lemma denote_retry_until {Fx : effect} {M : freerMonad Fx} {N : monad}
     (h : Fx ~~> N) {A : UU0} (stop : pred A) (run : M A) fuel :

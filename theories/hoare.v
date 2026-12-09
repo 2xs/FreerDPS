@@ -166,13 +166,11 @@ Lemma denote_preserves_invariant {Fx : effect} {M : freerMonad Fx}
   preserves_invariant invariant
     (denote (hoare S) handler A p).
 Proof.
-move=> H s a s'.
-apply: (@denote_ind _ _ _ _  (fun X => preserves_invariant invariant)).
-- move=> X x.
-  exact: preserves_invariant_ret.
-- move=> X Y h k h_preserves k_preserves.
-  exact: preserves_invariant_bind h_preserves k_preserves.
-- exact: H.
+move=> handler_inv.
+elim/denote_ind: _.
+- by move=> X x; exact: preserves_invariant_ret.
+- by move=> X Y h k; exact: preserves_invariant_bind.
+- exact: handler_inv.
 Qed.
 
 Section hoare_of_contract.
