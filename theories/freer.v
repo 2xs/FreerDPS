@@ -32,8 +32,6 @@ Local Open Scope monae_scope.
     to interpret impure computations within Coq, providing an operational
     semantics for [F]. *)
 
-(** We then provide the necessary instances of the <<coq-prelude>> Monad
-    typeclasses hierarchy. *)
 (* model of the freer monad *)
 Module FreerMonadModel.
 Section freer.
@@ -199,10 +197,6 @@ by apply/funext=> x; rewrite compE denote_if;
   rewrite denote_bind denote_trigger.
 Qed.
 
-(** Induction on denotations: a property of [N] closed under [Ret], [>>=] and
-    the handler holds for every denotation.  The computations satisfying it
-    form a monad; denoting into it and forgetting the proofs is
-    [denote N handler], by [denote_unique]. *)
 Section denote_ind.
 Context {Fx : effect} {M : freerMonad Fx} (N : monad) (handler : Fx ~~> N).
 Variable P : forall A : UU0, N A -> Prop.
