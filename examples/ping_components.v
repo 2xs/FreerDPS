@@ -156,7 +156,7 @@ End c_s.
 
 Section c_inv_s.
 Context {Fx : effect} `{socket_api msg Client -< Fx}.
-Context {M : inductiveFreerMonad Fx}.
+Context {M : freerMonad Fx}.
 
 Theorem client_correct :
   correct_component (client (M := M)) (no_contract CLIENT) client_c
@@ -196,7 +196,7 @@ End s_s.
 
 Section s_inv_s.
 Context {Fx : effect} `{socket_api msg Server -< Fx}.
-Context {M : inductiveFreerMonad Fx}.
+Context {M : freerMonad Fx}.
 
 Theorem server_correct :
   correct_component (server (M := M)) (no_contract SERVER) server_c
@@ -314,7 +314,7 @@ End proto_empty.
 Section proto_correct.
 Context {ProtoF : effect}.
 Context `{socket_api msg Client ;; socket_api msg Server -<< ProtoF}.
-Context {M : inductiveFreerMonad ProtoF}.
+Context {M : freerMonad ProtoF}.
 
 Lemma client_ping_correct :
   correct_component (client (M := M)) (no_contract CLIENT) ping_contract

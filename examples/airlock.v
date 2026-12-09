@@ -237,11 +237,10 @@ Qed.
 
 End RespectfulAndRunLemmas.
 
-(* From now on, proofs will use the inductive version. *)
 Section InvariantRunLemmas.
-Context {Fx : effect} `{DOORS -< Fx} {M : inductiveFreerMonad Fx}.
+Context {Fx : effect} `{DOORS -< Fx} {M : freerMonad Fx}.
 
-(** /!\ WARNING: This lemma is the only one needing `f_ind` because we
+(** /!\ WARNING: This lemma is the only one needing `denote_ind` because we
   * require to "execute" the freer program in order to denote it and see
   * if the invariant was preserved all along.
   *)
@@ -264,7 +263,7 @@ End InvariantRunLemmas.
 (** ** Main Theorem *)
 Section controller_s.
 Context {Fx : effect} `{DOORS ;; (STORE nat) -<< Fx}
-  {M : inductiveFreerMonad Fx}.
+  {M : freerMonad Fx}.
 
 Lemma controller_pre {A : Type} (cmd : CONTROLLER A) (s : state) :
   pre (doors_c |~ controller (M := M) A cmd) s.

@@ -111,7 +111,7 @@ Qed.
 (* A program over a socket keeps [queues_inv may_send]. *)
 Section socket_inv.
 Context (may_send : endpoint -> endpoint -> msg -> bool) (e : endpoint).
-Context {Fx : effect} `{socket_api e -< Fx} {M : inductiveFreerMonad Fx}.
+Context {Fx : effect} `{socket_api e -< Fx} {M : freerMonad Fx}.
 
 Lemma socket_preserves_inv X (cmd : Fx X) :
   preserves_invariant (queues_inv may_send)
