@@ -225,21 +225,61 @@ Definition ref_ping_pong : ping_round ~~> N :=
 End specs.
 End LossySpecs.
 
+(* -- A COMPLIANT SEMANTICS -- *)
+Module PingSemantics.
+
+(* [psem] matches on the commands, so the effects have to be concrete. *)
+Definition Apis : effect :=
+  eplus (socket_api msg Client) (socket_api msg Server).
+Definition Chan : effect := eplus (NETWORK side) FlipEff.
+Definition Proto : effect := eplus Apis Chan.
+
+#[export] Instance apis_strict :
+  socket_api msg Client ;; socket_api msg Server -<< Apis := {}.
+#[export] Instance chan_strict : NETWORK side ;; FlipEff -<< Chan := {}.
+#[export] Instance proto_strict : Apis ;; Chan -<< Proto := {}.
+
+(* The instance used by [SharedChannel]; resolution finds another one. *)
+Definition flip_proto : FlipEff -< Proto :=
+  @provideT _ _ _ chan_strict.(p2) proto_strict.(p2).
+
+Definition socket_psem e (ns : net_state) X (cmd : socket_api msg e X) : X :=
+  match cmd with
+  | SEND _ _ => tt
+  | RECV s => ns s e
+  end.
+
+Definition network_psem X (cmd : NETWORK side X) : X :=
+  match cmd with DROP _ _ => tt end.
+
+(* [prob_of_contract] runs the flips itself: their result here is unused. *)
+Definition flip_psem X (cmd : FlipEff X) : X :=
+  match cmd with flipe _ => true end.
+
+Definition ping_psem (ns : net_state) X (cmd : Proto X) : X :=
+  match cmd with
+  | in_left (in_left cmd) => socket_psem ns cmd
+  | in_left (in_right cmd) => socket_psem ns cmd
+  | in_right (in_left cmd) => network_psem cmd
+  | in_right (in_right cmd) => flip_psem cmd
+  end.
+
+Lemma ping_psem_compliant :
+  compliant (H := flip_proto) lossy_contract ping_psem.
+Proof. by move=> ns X [[] []|[] []]. Qed.
+End PingSemantics.
+
 Module SharedChannel.
-Import LossySpecs.
+Import LossySpecs PingSemantics.
 
 Section shared_channel.
-Context {Chan Apis ProtoF : effect}.
-Context `{Hchan : NETWORK side ;; FlipEff -<< Chan}.
-Context `{Happ : socket_api msg Client ;; socket_api msg Server -<< Apis}.
-Context `{Hproto : Apis ;; Chan -<< ProtoF}.
+Let Hchan : NETWORK side ;; FlipEff -<< Chan := chan_strict.
+Let Happ : socket_api msg Client ;; socket_api msg Server -<< Apis :=
+  apis_strict.
+Let Hproto : Apis ;; Chan -<< Proto := proto_strict.
 Context {N : probDrStateMonad R net_state}.
 
-Variable psem : net_state -> forall X, ProtoF X -> X.
-Hypothesis psem_compliant : compliant (R := R) lossy_contract psem.
-
-Definition lossy_prob_contract : prob_contract R ProtoF net_state :=
-  make_prob_contract psem_compliant.
+Definition lossy_prob_contract := make_prob_contract ping_psem_compliant.
 
 Local Abbreviation c := lossy_prob_contract.
 Local Abbreviation h := (prob_of_contract (N := N) c).
@@ -259,8 +299,7 @@ Lemma h_wait :
 Proof.
 rewrite (prob_of_contract_promise (f := fun ns => ns Server Client)).
 - exact: injK_None.
-- move=> ns r /=; rewrite /gen_promise !injK_Some.
-  by case=> -[+ _] _; rewrite /gen_promise injK_Some.
+- by move=> ns r /=; rewrite /gen_promise /= /gen_promise /= => -[[]].
 - by bind_ext=> ns; rewrite /= !injK_Some.
 Qed.
 
@@ -279,8 +318,7 @@ Lemma h_recv :
 Proof.
 rewrite (prob_of_contract_promise (f := fun ns => ns Client Server)).
 - exact: injK_None.
-- move=> ns r /=; rewrite /gen_promise !injK_Some.
-  by case=> -[_ +] _; rewrite /gen_promise injK_Some.
+- by move=> ns r /=; rewrite /gen_promise /= /gen_promise /= => -[[_]].
 by bind_ext=> ns; rewrite /= !injK_Some injK_None.
 Qed.
 
@@ -295,7 +333,7 @@ Qed.
 Lemma h_flip q : h (inj (flipe q)) = bcoin q.
 Proof. exact: prob_of_contract_flip. Qed.
 
-Context (M : freerMonad ProtoF) (p : {prob R}).
+Context (M : freerMonad Proto) (p : {prob R}).
 
 Lemma put_transmit ns s d :
   put ns >> (c !~ (transmit p s d : M unit)) =
@@ -414,48 +452,5 @@ by move=> _ [|fuel]; [exact: denote_lossy_ping | exact: denote_lossy_pings].
 Qed.
 
 End shared_channel.
+Check lossy_ping_hoare_and_prob.
 End SharedChannel.
-
-(* -- A COMPLIANT SEMANTICS -- *)
-Module PingSemantics.
-
-(* [psem] matches on the commands, so the effects have to be concrete. *)
-Definition Apis : effect :=
-  eplus (socket_api msg Client) (socket_api msg Server).
-Definition Chan : effect := eplus (NETWORK side) FlipEff.
-Definition Proto : effect := eplus Apis Chan.
-
-#[export] Instance apis_strict :
-  socket_api msg Client ;; socket_api msg Server -<< Apis := {}.
-#[export] Instance chan_strict : NETWORK side ;; FlipEff -<< Chan := {}.
-#[export] Instance proto_strict : Apis ;; Chan -<< Proto := {}.
-
-(* The instance used by [SharedChannel]; resolution finds another one. *)
-Definition flip_proto : FlipEff -< Proto :=
-  @provideT _ _ _ chan_strict.(p2) proto_strict.(p2).
-
-Definition socket_psem e (ns : net_state) X (cmd : socket_api msg e X) : X :=
-  match cmd with
-  | SEND _ _ => tt
-  | RECV s => ns s e
-  end.
-
-Definition network_psem X (cmd : NETWORK side X) : X :=
-  match cmd with DROP _ _ => tt end.
-
-(* [prob_of_contract] runs the flips itself: their result here is unused. *)
-Definition flip_psem X (cmd : FlipEff X) : X :=
-  match cmd with flipe _ => true end.
-
-Definition ping_psem (ns : net_state) X (cmd : Proto X) : X :=
-  match cmd with
-  | in_left (in_left cmd) => socket_psem ns cmd
-  | in_left (in_right cmd) => socket_psem ns cmd
-  | in_right (in_left cmd) => network_psem cmd
-  | in_right (in_right cmd) => flip_psem cmd
-  end.
-
-Lemma ping_psem_compliant :
-  compliant (H := flip_proto) lossy_contract ping_psem.
-Proof. by move=> ns X [[] []|[] []]. Qed.
-End PingSemantics.
