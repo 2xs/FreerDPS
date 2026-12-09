@@ -235,20 +235,11 @@ apply: doors_trigger_preserves_safe;
 - exact: hpost.
 Qed.
 
-End RespectfulAndRunLemmas.
-
-Section InvariantRunLemmas.
-Context {Fx : effect} `{DOORS -< Fx} {M : freerMonad Fx}.
-
-(** /!\ WARNING: This lemma is the only one needing `denote_ind` because we
-  * require to "execute" the freer program in order to denote it and see
-  * if the invariant was preserved all along.
-  *)
 Lemma doors_run_preserves_safe {A : Type} (p : M A) :
   preserves_invariant not_both_open (doors_c |~ p).
 Proof.
 by apply: to_hoare_preserves_invariant=> *;
-  exact: (doors_handler_preserves_safe (M := M)).
+  exact: doors_handler_preserves_safe.
 Qed.
 
 Lemma respectful_run_inv {A : Type} (p : M A)
@@ -258,7 +249,7 @@ Lemma respectful_run_inv {A : Type} (p : M A)
     (hpost : post (doors_c |~ p) s a s') :
   not_both_open s'.
 Proof. by move: hpre hpost safe; exact: doors_run_preserves_safe. Qed.
-End InvariantRunLemmas.
+End RespectfulAndRunLemmas.
 
 (** ** Main Theorem *)
 Section controller_s.

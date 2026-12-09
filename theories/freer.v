@@ -199,51 +199,51 @@ by apply/funext=> x; rewrite compE denote_if;
   rewrite denote_bind denote_trigger.
 Qed.
 
-(** Induction on denotations, derived from [denote_unique]: a property of [N]
-    closed under [Ret], [>>=] and the handler holds for every denotation. The
-    computations satisfying it form a monad [K]; denoting into [K] and
-    forgetting the proof is [denote N handler] by uniqueness. *)
+(** Induction on denotations: a property of [N] closed under [Ret], [>>=] and
+    the handler holds for every denotation.  The computations satisfying it
+    form a monad; denoting into it and forgetting the proofs is
+    [denote N handler], by [denote_unique]. *)
 Section denote_ind.
-Context {Fx : effect} {M : freerMonad Fx} (N : monad) (handler : Fx ~~> N)
-  (P : forall A : UU0, N A -> Prop).
+Context {Fx : effect} {M : freerMonad Fx} (N : monad) (handler : Fx ~~> N).
+Variable P : forall A : UU0, N A -> Prop.
 Hypothesis P_ret : forall (A : UU0) (x : A), P (Ret x).
 Hypothesis P_bind : forall (A B : UU0) (h : N A) (k : A -> N B),
   P h -> (forall x : A, P (k x)) -> P (h >>= k).
 Hypothesis P_handler : forall (A : UU0) (cmd : Fx A), P (handler cmd).
 
-Let K (A : UU0) : UU0 := {n : N A | P n}.
+Let acto (A : UU0) : UU0 := {n : N A | P n}.
 
-Let K_inj (A : UU0) (m n : K A) : sval m = sval n -> m = n.
+Let acto_inj (A : UU0) (m n : acto A) : sval m = sval n -> m = n.
 Proof. by move=> mn; apply: eq_sig_hprop=> // ?; exact: Prop_irrelevance. Qed.
 
-Let kret : idfun ~~> K := fun A x => exist _ (Ret x) (P_ret x).
+Let ret : idfun ~~> acto := fun A x => exist _ (Ret x) (P_ret x).
 
-Let kbind (A B : UU0) (m : K A) (f : A -> K B) : K B :=
+Let bind A B (m : acto A) (f : A -> acto B) : acto B :=
   exist _ (sval m >>= fun x => sval (f x))
     (P_bind (svalP m) (fun x => svalP (f x))).
 
-Let kret_bind : BindLaws.left_neutral kbind kret.
-Proof. by move=> A B a f; apply: K_inj; rewrite /= bindretf. Qed.
+Let left_neutral : BindLaws.left_neutral bind ret.
+Proof. by move=> A B a f; apply: acto_inj; rewrite /= bindretf. Qed.
 
-Let kbind_ret : BindLaws.right_neutral kbind kret.
-Proof. by move=> A m; apply: K_inj; rewrite /= bindmret. Qed.
+Let right_neutral : BindLaws.right_neutral bind ret.
+Proof. by move=> A m; apply: acto_inj; rewrite /= bindmret. Qed.
 
-Let kbindA : BindLaws.associative kbind.
-Proof. by move=> A B C m f g; apply: K_inj; rewrite /= bindA. Qed.
+Let assoc : BindLaws.associative bind.
+Proof. by move=> A B C m f g; apply: acto_inj; rewrite /= bindA. Qed.
 
-Let KM : monad := HB.pack_for monad K
-  (@isMonad_ret_bind.Build K kret kbind kret_bind kbind_ret kbindA).
+Let acto_monad : monad := HB.pack_for monad acto
+  (isMonad_ret_bind.Build acto left_neutral right_neutral assoc).
 
-Let khandler : Fx ~~> KM := fun A cmd => exist _ _ (P_handler cmd).
+Let h : Fx ~~> acto_monad := fun A cmd => exist _ _ (P_handler cmd).
 
-Let sval_bind (A B : UU0) (m : KM A) (f : A -> KM B) :
+Let sval_bind A B (m : acto_monad A) (f : A -> acto_monad B) :
   sval (m >>= f) = sval m >>= fun x => sval (f x).
 Proof. by []. Qed.
 
 Lemma denote_ind (A : UU0) (p : M A) : P (denote N handler A p).
 Proof.
 have <- := @denote_unique Fx M N handler
-  (fun X m => sval (denote KM khandler X m)).
+  (fun X m => sval (denote acto_monad h X m)).
 - by move=> X x; rewrite denote_ret.
 - by move=> X Y m f; rewrite denote_bind sval_bind.
 - by move=> X cmd; rewrite denote_trigger.
