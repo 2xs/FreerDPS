@@ -265,7 +265,7 @@ Definition ping_psem (ns : net_state) X (cmd : Proto X) : X :=
   end.
 
 Lemma ping_psem_compliant :
-  compliant (H := flip_proto) lossy_contract ping_psem.
+  compliant (HF := flip_proto) lossy_contract ping_psem.
 Proof. by move=> ns X [[] []|[] []]. Qed.
 End PingSemantics.
 

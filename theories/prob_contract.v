@@ -25,7 +25,7 @@ Local Open Scope monae_scope.
 (* prob_correct_component == TODO                                             *)
 (******************************************************************************)
 
-Definition compliant {R : realType} {Fx : effect} `{@FlipEff R -< Fx}
+Definition compliant {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx}
     {S : UU0} (c : contract Fx S) (psem : S -> forall X, Fx X -> X) :=
   forall s X (cmd : Fx X), prj (F := @FlipEff R) cmd = None ->
     promise c s cmd (psem s X cmd).
@@ -89,7 +89,7 @@ Qed.
 End prob_of_contract.
 
 Section freer_to_prob.
-Context {R : realType} {Fx : effect} `{@FlipEff R -< Fx} {S : UU0}.
+Context {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx} {S : UU0}.
 Context {M : freerMonad Fx} {N : probDrStateMonad R S}.
 Variable c : prob_contract R Fx S.
 
