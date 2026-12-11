@@ -190,6 +190,7 @@ Local Abbreviation ptransmit := prob_monad_ping.transmit.
 Module LossySpecs.
 Section specs.
 Context {N : probDrStateMonad R net_state} (p : {prob R}).
+Local Notation psucc := (p%:num.~%:i01).
 
 Definition spec_client : CLIENT ~~> N :=
   fun _ cmd => match cmd in CLIENT T return N T with
@@ -217,9 +218,9 @@ Definition spec_server : SERVER ~~> N :=
 Definition ref_ping_pong : ping_round ~~> N :=
   fun _ cmd => match cmd in ping_round T return N T with
   | one_round =>
-      ping_pong (transmit := ptransmit) p%:num.~%:i01
+      ping_pong (transmit := ptransmit) psucc
   | retry_round fuel =>
-      ping_pongs (transmit := ptransmit) p%:num.~%:i01 fuel
+      ping_pongs (transmit := ptransmit) psucc fuel
   end.
 
 End specs.
@@ -338,6 +339,7 @@ Lemma h_flip q : h (inj (flipe q)) = bcoin q.
 Proof. exact: prob_of_contract_flip. Qed.
 
 Context (M : freerMonad Proto) (p : {prob R}).
+Local Notation psucc := (p%:num.~%:i01).
 
 Lemma put_transmit ns s d :
   put ns >> (c !~ (transmit p s d : M unit)) =
@@ -391,7 +393,7 @@ Qed.
 
 Lemma lossy_ping_distribution :
   put empty_net >> (c !~ lossy_ping one_round) =
-  put empty_net >> exchange_once (M := N) (choose := choice) p%:num.~%:i01.
+  put empty_net >> exchange_once (M := N) (choose := choice) psucc.
 Proof.
 rewrite lossy_round_denote /round_of !bindA.
 rewrite -bindA putgetput /= choiceC !choice_bindDl !choice_bindDr.
@@ -406,7 +408,7 @@ Qed.
 
 Lemma lossy_pings_exchanges fuel :
   put empty_net >> (c !~ lossy_ping (retry_round fuel)) =
-  put empty_net >> exchanges (M := N) (choose := choice) p%:num.~%:i01 fuel.
+  put empty_net >> exchanges (M := N) (choose := choice) psucc fuel.
 Proof.
 have := lossy_ping_distribution.
 rewrite freer_to_prob_retry_until !lossy_round_denote.
@@ -417,21 +419,21 @@ Qed.
 
 Lemma denote_lossy_ping :
   put empty_net >> (c !~ lossy_ping one_round : N _) =
-  put empty_net >> ping_pong (transmit := ptransmit) p%:num.~%:i01.
+  put empty_net >> ping_pong (transmit := ptransmit) psucc.
 Proof.
 by rewrite lossy_ping_distribution ping_pong_distribution.
 Qed.
 
 Lemma denote_lossy_pings fuel :
   put empty_net >> (c !~ lossy_ping (retry_round fuel) : N _) =
-  put empty_net >> ping_pongs (transmit := ptransmit) p%:num.~%:i01 fuel.
+  put empty_net >> ping_pongs (transmit := ptransmit) psucc fuel.
 Proof.
 by rewrite lossy_pings_exchanges prob_monad_ping.ping_pongs_exchanges.
 Qed.
 
 Lemma lossy_ping_success_probability :
   put empty_net >> success_of (c !~ lossy_ping one_round : N _) =
-  put empty_net >> bcoin (p_exchange_once p%:num.~%:i01).
+  put empty_net >> bcoin (p_exchange_once psucc).
 Proof.
 rewrite success_ofE -bindA denote_lossy_ping bindA -success_ofE.
 by rewrite -ping_pong_successE ping_pong_success_probability.
@@ -439,7 +441,7 @@ Qed.
 
 Lemma lossy_ping_retry_success_probability fuel :
   put empty_net >> success_of (c !~ lossy_ping (retry_round fuel) : N _) =
-  put empty_net >> bcoin (p_exchanges p%:num.~%:i01 fuel).
+  put empty_net >> bcoin (p_exchanges psucc fuel).
 Proof.
 rewrite success_ofE -bindA denote_lossy_pings bindA -success_ofE.
 by rewrite -ping_pongs_successE ping_pong_retry_success_probability.
