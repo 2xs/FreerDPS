@@ -23,6 +23,7 @@ Local Open Scope monae_scope.
 (*     prob_of_contract c == TODO                                             *)
 (*                 c !~ p == TODO                                             *)
 (* prob_correct_component == TODO                                             *)
+(*       flip_compliant c == TODO                                             *)
 (******************************************************************************)
 
 Definition compliant {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx}
@@ -30,16 +31,25 @@ Definition compliant {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx}
   forall s X (cmd : Fx X), prj (F := @FlipEff R) cmd = None ->
     promise c s cmd (psem s X cmd).
 
+Definition flip_compliant {R : realType} {Fx : effect}
+    `{HF : @FlipEff R -< Fx} {S : UU0} (c : contract Fx S) :=
+  forall s X (cmd : Fx X) (f : @FlipEff R X) (x : X),
+    prj (F := @FlipEff R) cmd = Some f -> @flip_promise R S s X f x ->
+    promise c s cmd x /\ state_update c s cmd x = s.
+
 Record prob_contract (R : realType) (Fx : effect) `{@FlipEff R -< Fx}
     (S : UU0) := make_prob_contract {
   hoare_side :> contract Fx S ;
   psem : S -> forall X, Fx X -> X ;
-  psem_compliant : compliant (R := R) hoare_side psem }.
+  psem_compliant : compliant (R := R) hoare_side psem ;
+  coin_compliant : flip_compliant (R := R) hoare_side }.
 
 Arguments prob_contract R Fx {_} S.
-Arguments make_prob_contract {R Fx _ S} [hoare_side psem] psem_compliant.
+Arguments make_prob_contract {R Fx _ S} [hoare_side psem] psem_compliant
+  coin_compliant.
 Arguments psem {R Fx _ S} p s [X] _.
 Arguments psem_compliant {R Fx _ S} p s [X].
+Arguments coin_compliant {R Fx _ S} p [s X cmd f x].
 
 Section prob_of_contract.
 Context {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx} {S : UU0}.

@@ -267,6 +267,9 @@ Definition ping_psem (ns : net_state) X (cmd : Proto X) : X :=
 Lemma ping_psem_compliant :
   compliant (HF := flip_proto) lossy_contract ping_psem.
 Proof. by move=> ns X [[] []|[] []]. Qed.
+
+Lemma ping_coin_compliant : flip_compliant (HF := flip_proto) lossy_contract.
+Proof. by move=> ns X [[] cmd|[] cmd] f x //= [<-] /=; split. Qed.
 End PingSemantics.
 
 Module SharedChannel.
@@ -279,7 +282,8 @@ Let Happ : socket_api msg Client ;; socket_api msg Server -<< Apis :=
 Let Hproto : Apis ;; Chan -<< Proto := proto_strict.
 Context {N : probDrStateMonad R net_state}.
 
-Definition lossy_prob_contract := make_prob_contract ping_psem_compliant.
+Definition lossy_prob_contract :=
+  make_prob_contract ping_psem_compliant ping_coin_compliant.
 
 Local Abbreviation c := lossy_prob_contract.
 Local Abbreviation h := (prob_of_contract (N := N) c).
