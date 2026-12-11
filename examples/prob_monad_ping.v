@@ -11,15 +11,6 @@ Local Open Scope reals_ext_scope.
 Local Open Scope ring_scope.
 Local Open Scope proba_monad_scope.
 
-Section about_probMonad.
-Context {R : realType} {M : probMonad R}.
-
-Fact bcoin_or_true (p q : {prob R}) :
-  Ret true <| p |> bcoin q = bcoin [s_of p, q] :> M bool.
-Proof. by rewrite /bcoin choiceA choicemm. Qed.
-
-End about_probMonad.
-
 Section lossy_round_trip.
 Context {R : realType} {M : probMonad R}.
 Implicit Types (m : msg) (psucc : {prob R}).
@@ -71,30 +62,10 @@ rewrite -[Ret false in RHS](choicemm [q_of psucc, psucc]).
 by rewrite choiceA (s_of_pqK pp1) (r_of_pqK pp1 p0).
 Qed.
 
-Lemma ping_pongs_success_stepE p fuel :
-  ping_pongs_success (transmit:=transmit) p (fuel.+1) =
-    (Ret true <| p |> ping_pongs_success (transmit:=transmit) p fuel) <| p |>
-    ping_pongs_success (transmit:=transmit) p fuel.
-Proof.
-  rewrite ping_pongs_successE success_ofE ping_pongsE ping_pongE.
-  repeat rewrite !choice_bindDl !bindretf.
-  by rewrite success_eventE.
-Qed.
-
 Lemma ping_pong_retry_success_probability psucc (fuel : nat) :
   ping_pongs_success (transmit:=transmit) psucc fuel =
     bcoin (p_exchanges psucc fuel).
 Proof.
-elim: fuel=> [|n]; first exact: ping_pong_success_probability.
-rewrite ping_pongs_success_stepE !p_exchangesE p_exchangeE p_exchange_onceE=> ->.
-have [->/=|p0] := eqVneq psucc 0%:i01.
-  by rewrite p_of_0s s_of_0q choice0.
-have [->/=|p1] := eqVneq psucc 1%:i01.
-  by rewrite /bcoin p_of_1s s_of_1q !choice1.
-rewrite -p_exchangesE.
-rewrite -(bcoin_or_true [p_of psucc, psucc] (p_exchanges psucc n)).
-have pp1 : [p_of psucc, psucc] != 1%:i01 by rewrite p_of_rs1 (negbTE p1) andbF.
-rewrite -[bcoin (p_exchanges psucc n) in RHS](choicemm [q_of psucc, psucc]).
-by rewrite choiceA (s_of_pqK pp1) (r_of_pqK pp1 p0).
+exact/retry_until_bcoin/ping_pong_success_probability.
 Qed.
 End lossy_round_trip.
