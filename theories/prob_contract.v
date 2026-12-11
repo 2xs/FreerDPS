@@ -1,7 +1,8 @@
 From mathcomp Require Import boot boolp functions ssrnum ssralg.
 From mathcomp Require Import interval_inference reals.
 From infotheo Require Import realType_ext.
-From monae Require Import preamble hierarchy proba_lib.
+From monae Require Import preamble hierarchy proba_lib state_lib.
+From FreerDPS Require Import hoare.
 From FreerDPS Require Import init monae_extra effect freer free_choice contract
   component.
 From FreerDPS Require Import prob_state.
@@ -24,6 +25,8 @@ Local Open Scope monae_scope.
 (*                 c !~ p == TODO                                             *)
 (* prob_correct_component == TODO                                             *)
 (*       flip_compliant c == TODO                                             *)
+(*           always s m Q == TODO                                             *)
+(*             prob_sound == TODO                                             *)
 (******************************************************************************)
 
 Definition compliant {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx}
@@ -136,3 +139,116 @@ Definition prob_correct_component (compo : component (M := M) Fin Fx)
     put s0 >> (c !~ compo T cmd) = put s0 >> ref_proto T cmd.
 
 End prob_correct_component.
+
+Section prob_sound.
+Context {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx} {S : UU0}.
+Context {M : freerMonad Fx} {N : probDrStateMonad R S}.
+Variable c : prob_contract R Fx S.
+Import Num.Theory.
+Local Open Scope ring_scope.
+
+Local Definition test (A : UU0) (Q : A -> S -> Prop) (a : A) :
+    N (A * bool)%type :=
+  get >>= fun s => Ret (a, `[< Q a s >]).
+
+Local Definition pass (A : UU0) (a : A) : N (A * bool)%type :=
+  get >>= fun=> Ret (a, true).
+
+Local Definition always (A : UU0) (s : S) (m : N A) (Q : A -> S -> Prop) :=
+  put s >> (m >>= test Q) = put s >> (m >>= @pass A).
+
+Let always_ret (A : UU0) s (a : A) (Q : A -> S -> Prop) :
+  Q a s -> always s (Ret a) Q.
+Proof.
+by move=> Qas; rewrite /always !bindretf /test /pass -!bindA !putgetput asboolT.
+Qed.
+
+(* Under [always s m Q], the continuation can take [Q] for granted. *)
+Let always_tag (A B : UU0) s (m : N A) Q (F : A -> S -> bool -> N B) :
+  always s m Q ->
+  put s >> (m >>= fun a => get >>= fun s' => F a s' `[< Q a s' >]) =
+  put s >> (m >>= fun a => get >>= fun s' => F a s' true).
+Proof.
+move=> mQ; pose G (x : A * bool) := get >>= fun s' => F x.1 s' x.2.
+have getE a (b : S -> bool) :
+    get >>= (fun s' => F a s' (b s')) = (get >>= fun s1 => Ret (a, b s1)) >>= G.
+  rewrite bindA; under [RHS]eq_bind do rewrite bindretf.
+  by rewrite (@getget S N _ (fun s1 s2 => F a s2 (b s1))).
+rewrite (funext (fun a => getE a _)) (funext (fun a => getE a (fun=> true))).
+by rewrite -!bindA; congr (_ >>= _); rewrite !bindA.
+Qed.
+
+Let always_bind (A B : UU0) s (m : N A) (f : A -> N B) Q
+    (Q' : B -> S -> Prop) :
+  always s m Q -> (forall a s', Q a s' -> always s' (f a) Q') ->
+  always s (m >>= f) Q'.
+Proof.
+move=> mQ fQ'.
+pose F a s' (b : bool) := put s' >> (f a >>= if b then @pass B else test Q').
+have testE a : f a >>= test Q' = get >>= fun s' => F a s' `[< Q a s' >].
+  rewrite -[LHS]get_put_bind; bind_ext=> s'; rewrite /F.
+  by case: (asboolP (Q a s'))=> [Qas|//]; exact: fQ'.
+have passE a : f a >>= @pass B = get >>= fun s' => F a s' true.
+  by rewrite -[LHS]get_put_bind.
+rewrite /always !bindA (funext testE) (funext passE).
+exact: (always_tag F mQ).
+Qed.
+
+Let always_wk (A : UU0) s (m : N A) (Q Q' : A -> S -> Prop) :
+  (forall a s', Q a s' -> Q' a s') -> always s m Q -> always s m Q'.
+Proof.
+move=> QQ' mQ; rewrite -[m]bindmret.
+by apply: always_bind mQ _ => a s' /QQ' Q'as; exact: always_ret.
+Qed.
+
+Let always_choice (A : UU0) s q (m1 m2 : N A) Q :
+  (q != 0%:i01 -> always s m1 Q) -> (q != 1%:i01 -> always s m2 Q) ->
+  always s (m1 <| q |> m2) Q.
+Proof.
+move=> m1Q m2Q; have [q0|q_neq0] := eqVneq q 0%:i01.
+  by rewrite q0 choice0; apply: m2Q; rewrite q0; apply/prob_lt1; exact: ltr01.
+have [q1|q_neq1] := eqVneq q 1%:i01; first by rewrite q1 choice1; exact: m1Q.
+rewrite /always !choice_bindDl !choice_bindDr.
+by congr (_ <| _ |> _); [exact: m1Q | exact: m2Q].
+Qed.
+
+Let put_store_op (A B : UU0) (cmd : Fx A) s (f : A -> N B) :
+  put s >> (store_op c cmd >>= f) =
+  put (state_update c s cmd (psem c s cmd)) >> (Ret (psem c s cmd) >>= f).
+Proof.
+by rewrite /store_op bindA -bindA putgetput bindA bindretf -bindA putput.
+Qed.
+
+Let handler_sound (A : UU0) (cmd : Fx A) s :
+  always s (prob_of_contract c cmd : N A) (post (hoare_of_contract c cmd) s).
+Proof.
+case prj_cmd : (HF.(may_prov).(prj) cmd)=> [f|]; last first.
+  rewrite prob_of_contract_store // /always !put_store_op.
+  by apply: always_ret; split=> //; exact: psem_compliant.
+have branch x : @flip_promise R S s A f x ->
+    post (hoare_of_contract c cmd) s x s.
+  by move=> /(coin_compliant c prj_cmd) [x_ok x_upd]; split.
+rewrite /prob_of_contract prj_cmd.
+case: f cmd prj_cmd branch=> q cmd _ branch; rewrite /bcoin.
+by apply: always_choice=> q_neq; apply: always_ret; apply: branch=> /=;
+  rewrite implybT (negbTE q_neq).
+Qed.
+
+Let always_post (A : UU0) (p : M A) s :
+  always s (c !~ p : N A) (post (c |~ p) s).
+Proof.
+move: s; rewrite /freer_to_prob /freer_to_hoare.
+elim/denote_ind2: _.
+- by move=> B x s; apply: always_ret.
+- move=> B C h1 h2 k1 k2 IHh IHk s.
+  apply: always_bind (IHh s) _ => b s1 h_post.
+  by apply: always_wk (IHk b s1) => x s2 k_post; exists b, s1.
+- exact: handler_sound.
+Qed.
+
+(* What the Hoare post implies holds with probability 1 on the prob side. *)
+Theorem prob_sound (A : UU0) (p : M A) s (Q : A -> S -> Prop) :
+  (forall a s', post (c |~ p) s a s' -> Q a s') -> always s (c !~ p : N A) Q.
+Proof. by move=> post_Q; exact: always_wk post_Q (always_post p s). Qed.
+
+End prob_sound.
