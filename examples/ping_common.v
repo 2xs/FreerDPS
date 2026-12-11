@@ -1,7 +1,7 @@
 From mathcomp Require Import boot boolp interval_inference.
 From mathcomp Require Import ssrnum ssralg reals.
 From infotheo Require Import realType_ext.
-From monae Require Import preamble hierarchy.
+From monae Require Import preamble hierarchy proba_lib.
 From HB Require Import structures.
 From FreerDPS Require Import monae_extra.
 
@@ -35,8 +35,12 @@ Proof. by []. Qed.
 Definition p_exchange (psucc retry : {prob R}) : {prob R} :=
   [s_of (p_exchange_once psucc), retry].
 
-Fixpoint p_exchanges (loss : {prob R}) n : {prob R} :=
-  if n is n'.+1 then p_exchange loss (p_exchanges loss n') else p_exchange_once loss.
+(* p_retry a n = 1 - (1 - a) ^ n.+1 *)
+Fixpoint p_retry (a : {prob R}) n : {prob R} :=
+  if n is n'.+1 then [s_of a, p_retry a n'] else a.
+
+Definition p_exchanges (psucc : {prob R}) n : {prob R} :=
+  p_retry (p_exchange_once psucc) n.
 
 Lemma p_exchangesE psucc n :
   p_exchanges psucc n =
@@ -61,6 +65,26 @@ by case=> [|n];
 Qed.
 
 End syntactic_sugar_for_probabilities.
+
+Section retry_until_bcoin.
+Context {R : realType} {M : probMonad R}.
+Local Open Scope proba_monad_scope.
+
+Lemma retry_until_bcoin (A : UU0) (stop : pred A) (run : M A) a fuel :
+  run >>= (fun x => Ret (stop x)) = bcoin a ->
+  retry_until stop run fuel >>= (fun x => Ret (stop x)) =
+    bcoin (p_retry a fuel).
+Proof.
+move=> run_a; elim: fuel=> // fuel IH /=.
+have -> : bcoin [s_of a, p_retry a fuel] =
+    bcoin a >>= (fun b => if b then Ret true else bcoin (p_retry a fuel))
+    :> M bool.
+  by rewrite /bcoin choice_bindDl !bindretf choiceA choicemm.
+rewrite -run_a !bindA; bind_ext=> r.
+by rewrite fun_if if_arg !bindretf; case: (stop r).
+Qed.
+
+End retry_until_bcoin.
 
 Section ping_pong_protocol.
 Context {R : realType} {M : monad}.
