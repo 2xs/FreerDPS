@@ -246,6 +246,66 @@ Qed.
 End denote_ind.
 Arguments denote_ind [Fx M N handler P] _ _ _ [A] p.
 
+Section denote_ind2.
+Context {Fx : effect} {M : freerMonad Fx} (N1 N2 : monad).
+Context (handler1 : Fx ~~> N1) (handler2 : Fx ~~> N2).
+Variable P : forall A : UU0, N1 A -> N2 A -> Prop.
+Hypothesis P_ret : forall (A : UU0) (x : A), P (Ret x) (Ret x).
+Hypothesis P_bind : forall (A B : UU0) (h1 : N1 A) (h2 : N2 A)
+    (k1 : A -> N1 B) (k2 : A -> N2 B),
+  P h1 h2 -> (forall x : A, P (k1 x) (k2 x)) -> P (h1 >>= k1) (h2 >>= k2).
+Hypothesis P_handler : forall (A : UU0) (cmd : Fx A),
+  P (handler1 cmd) (handler2 cmd).
+
+Let acto (A : UU0) : UU0 := {n : N1 A * N2 A | P n.1 n.2}.
+
+Let acto_inj (A : UU0) (m n : acto A) : sval m = sval n -> m = n.
+Proof. by move=> mn; apply: eq_sig_hprop=> // ?; exact: Prop_irrelevance. Qed.
+
+Let ret : idfun ~~> acto := fun A x => exist _ (Ret x, Ret x) (P_ret x).
+
+Let bind A B (m : acto A) (f : A -> acto B) : acto B :=
+  exist _ ((sval m).1 >>= (fun x => (sval (f x)).1),
+           (sval m).2 >>= (fun x => (sval (f x)).2))
+    (P_bind (svalP m) (fun x => svalP (f x))).
+
+Let left_neutral : BindLaws.left_neutral bind ret.
+Proof.
+by move=> A B a f; apply: acto_inj; rewrite /= !bindretf -surjective_pairing.
+Qed.
+
+Let right_neutral : BindLaws.right_neutral bind ret.
+Proof.
+by move=> A m; apply: acto_inj; rewrite /= !bindmret -surjective_pairing.
+Qed.
+
+Let assoc : BindLaws.associative bind.
+Proof. by move=> A B C m f g; apply: acto_inj; rewrite /= !bindA. Qed.
+
+Let acto_monad : monad := HB.pack_for monad acto
+  (isMonad_ret_bind.Build acto left_neutral right_neutral assoc).
+
+Let h : Fx ~~> acto_monad :=
+  fun A cmd => exist _ (handler1 cmd, handler2 cmd) (P_handler cmd).
+
+Lemma denote_ind2 (A : UU0) (p : M A) :
+  P (denote N1 handler1 A p) (denote N2 handler2 A p).
+Proof.
+have <- := denote_unique N1 handler1
+  (fun X m => (sval (denote acto_monad h X m)).1).
+- by move=> X x; rewrite denote_ret.
+- by move=> X Y m f; rewrite denote_bind.
+- by move=> X cmd; rewrite denote_trigger.
+have <- := denote_unique N2 handler2
+  (fun X m => (sval (denote acto_monad h X m)).2).
+- by move=> X x; rewrite denote_ret.
+- by move=> X Y m f; rewrite denote_bind.
+- by move=> X cmd; rewrite denote_trigger.
+exact: svalP (denote acto_monad h A p).
+Qed.
+End denote_ind2.
+Arguments denote_ind2 [Fx M N1 N2 handler1 handler2 P] _ _ _ [A] p.
+
 Lemma denote_retry_until {Fx : effect} {M : freerMonad Fx} {N : monad}
     (h : Fx ~~> N) {A : UU0} (stop : pred A) (run : M A) fuel :
   denote N h A (retry_until stop run fuel) =
