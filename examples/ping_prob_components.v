@@ -452,17 +452,17 @@ rewrite success_ofE -bindA denote_lossy_pings bindA -success_ofE.
 by rewrite -ping_pongs_successE ping_pong_retry_success_probability.
 Qed.
 
-Theorem lossy_ping_hoare_and_prob :
-  correct_component lossy_ping (no_contract ping_round) lossy_prob_contract
-    (fun _ ns => chan_inv ns /\ ping_inv ns) /\
-  prob_correct_component (N := N) lossy_ping lossy_prob_contract
+End shared_channel.
+
+Theorem lossy_ping_hoare_and_prob (N : probDrStateMonad R net_state)
+    (M : freerMonad Proto) (p : {prob R}) :
+  correct_component (lossy_ping (M := M) p) (no_contract ping_round)
+    lossy_prob_contract (fun _ ns => chan_inv ns /\ ping_inv ns) /\
+  prob_correct_component (N := N) (lossy_ping (M := M) p) lossy_prob_contract
     empty_net ping_success (ping_success_prob p).
 Proof.
 split; first exact: lossy_ping_correct.
 move=> _ [|fuel]; first exact: lossy_ping_success_probability.
 exact: lossy_ping_retry_success_probability.
 Qed.
-
-End shared_channel.
-Check lossy_ping_hoare_and_prob.
 End SharedChannel.
