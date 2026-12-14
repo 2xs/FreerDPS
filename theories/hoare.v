@@ -113,23 +113,138 @@ End hm.
 
 End Hoare.
 
-(** ** Monad *)
-
-(** Easier to had future laws from there. *)
-(*
-HB.mixin Record isMonadHoare (S : Type)
-    (M : Type -> Type) of Monad M := {}.
-
-#[short(type=hoareMonad)]
-HB.structure Definition MonadHoare (S : Type) :=
-  {M of isMonadHoare S M &}.
-*)
-
-
 HB.export Hoare.
 
-(*HB.instance Definition _ (S : Type) :=
-  isMonadHoare.Build S (hoare S).*)
+(** ** State *)
+
+Module hoare_state.
+Section hoare_state.
+Variable T : UU0.
+
+(** [get] returns the state and keeps it; [put s] replaces it with [s].
+    Both are always safe. *)
+Definition hoare_get : hoare T T :=
+  mk_hoare setT (fun s x s' => x = s /\ s' = s).
+
+Definition hoare_put (s : T) : hoare T unit :=
+  mk_hoare setT (fun _ _ s' => s' = s).
+
+Let putput s s' : hoare_put s >> hoare_put s' = hoare_put s'.
+Proof.
+apply: hoare_ext=> [s0|s0 [] s1] /=; apply: propext.
+  by split=> // _; split.
+by split=> [[? [? [_ ->]]]|->] //; exists tt, s.
+Qed.
+
+Let putget s : hoare_put s >> hoare_get = hoare_put s >> Ret s.
+Proof.
+apply: hoare_ext=> [s0|s0 x s1] /=; apply: propext.
+  by split=> -[_ _]; split.
+by split=> [[[] [? [-> [-> ->]]]]|[[] [? [-> [<- <-]]]]]; exists tt, s.
+Qed.
+
+Let getput : hoare_get >>= hoare_put = skip.
+Proof.
+apply: hoare_ext=> [s0|s0 [] s1] /=; apply: propext.
+  by split=> // _; split.
+by split=> [[? [? [[-> _] ->]]]|[_ <-]] //; exists s0, s0.
+Qed.
+
+Let getget A (k : T -> T -> hoare T A) :
+  hoare_get >>= (fun s => hoare_get >>= k s) =
+  hoare_get >>= fun s => k s s.
+Proof.
+apply: hoare_ext=> [s0|s0 x s1] /=; apply: propext.
+  split=> [[_ sub]|[_ sub]].
+    split=> // ? ? [-> ->].
+    have [_ sub0] := sub s0 s0 (conj erefl erefl).
+    exact: (sub0 s0 s0 (conj erefl erefl)).
+  split=> // ? ? [-> ->]; split=> // ? ? [-> ->].
+  exact: (sub _ _ (conj erefl erefl)).
+split=> [[? [? [[-> ->] [? [? [[-> ->] k_post]]]]]]|].
+  by exists s0, s0.
+case=> ? [? [[-> ->] k_post]].
+by exists s0, s0; split=> //; exists s0, s0.
+Qed.
+
+#[export]
+HB.instance Definition _ :=
+  isMonadState.Build T (hoare T) putput putget getput (@getget).
+
+End hoare_state.
+End hoare_state.
+HB.export hoare_state.
+
+(** ** Nondeterminism *)
+
+Module hoare_nd.
+Section hoare_nd.
+Variable T : UU0.
+
+(** Demonic choice: safe where both branches are, and may end as either. *)
+Definition hoare_alt {A} (a b : hoare T A) : hoare T A :=
+  mk_hoare (pre a `&` pre b) (fun s x => post a s x `|` post b s x).
+
+Definition hoare_fail {A} : hoare T A :=
+  mk_hoare setT (fun _ _ => set0).
+
+Let altA A (a b c : hoare T A) :
+  hoare_alt a (hoare_alt b c) = hoare_alt (hoare_alt a b) c.
+Proof. by apply: hoare_ext=> [s|s x s'] /=; apply: propext; tauto. Qed.
+
+Let altC A (a b : hoare T A) : hoare_alt a b = hoare_alt b a.
+Proof. by apply: hoare_ext=> [s|s x s'] /=; apply: propext; tauto. Qed.
+
+Let altmm A (a : hoare T A) : hoare_alt a a = a.
+Proof.
+by case: a=> pr po; apply: hoare_ext=> [s|s x s'] /=; apply: propext; tauto.
+Qed.
+
+Let altfailm A (a : hoare T A) : hoare_alt hoare_fail a = a.
+Proof.
+by case: a=> pr po; apply: hoare_ext=> [s|s x s'] /=; apply: propext; tauto.
+Qed.
+
+Let altmfail A (a : hoare T A) : hoare_alt a hoare_fail = a.
+Proof. by rewrite altC altfailm. Qed.
+
+Let bindfailf A B (k : A -> hoare T B) : hoare_fail >>= k = hoare_fail.
+Proof.
+apply: hoare_ext=> [s|s x s'] /=; apply: propext.
+  by split=> // _; split=> // ? ? [].
+by split=> // -[? [? []]].
+Qed.
+
+Let alt_bindDl A B (a b : hoare T A) (k : A -> hoare T B) :
+  hoare_alt a b >>= k = hoare_alt (a >>= k) (b >>= k).
+Proof.
+apply: hoare_ext=> [s|s y s'] /=; apply: propext.
+  split=> [[[pre_a pre_b] sub]|[[pre_a sub_a] [pre_b sub_b]]].
+    by split; split=> // x s1 po; apply: sub; [left|right].
+  by split=> // x s1 [po|po]; [exact: sub_a|exact: sub_b].
+split=> [[x [s1 [[po|po] k_post]]]|[[x [s1 [po k_post]]]|]].
+- by left; exists x, s1.
+- by right; exists x, s1.
+- by exists x, s1; split=> //; left.
+case=> x [s1 [po k_post]].
+by exists x, s1; split=> //; right.
+Qed.
+
+#[export]
+HB.instance Definition _ := isMonadFail.Build (hoare T) bindfailf.
+
+#[export]
+HB.instance Definition _ := isMonadAlt.Build (hoare T) altA alt_bindDl.
+
+#[export]
+HB.instance Definition _ := isMonadAltCI.Build (hoare T) altmm altC.
+
+#[export]
+HB.instance Definition _ := isMonadNondet.Build (hoare T) altfailm altmfail.
+
+End hoare_nd.
+End hoare_nd.
+HB.export hoare_nd.
 
 (** ** Invariant Preservation *)
 
