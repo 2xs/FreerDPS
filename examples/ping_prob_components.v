@@ -26,7 +26,7 @@ Local Open Scope reals_ext_scope.
 (******************************************************************************)
 
 Section lossy_components.
-Context {Fx : effect} `{NETWORK side ;; FlipEff -<< Fx} {M : freerMonad Fx}.
+Context {Fx : effect} `{NETWORK agent ;; FlipEff -<< Fx} {M : freerMonad Fx}.
 Context (p : {prob R}).
 
 Definition lossy_client `{socket_api msg Client -< Fx} :
@@ -45,7 +45,7 @@ End lossy_components.
 
 Section lossy_protocol.
 Context {Chan Apis ProtoF : effect}.
-Context `{Hchan : NETWORK side ;; FlipEff -<< Chan}.
+Context `{Hchan : NETWORK agent ;; FlipEff -<< Chan}.
 Context `{Happ : socket_api msg Client ;; socket_api msg Server -<< Apis}.
 Context `{Hproto : Apis ;; Chan -<< ProtoF}.
 Context {M : freerMonad ProtoF} (p : {prob R}).
@@ -237,12 +237,12 @@ Module PingSemantics.
 (* [psem] matches on the commands, so the effects have to be concrete. *)
 Definition Apis : effect :=
   eplus (socket_api msg Client) (socket_api msg Server).
-Definition Chan : effect := eplus (NETWORK side) FlipEff.
+Definition Chan : effect := eplus (NETWORK agent) FlipEff.
 Definition Proto : effect := eplus Apis Chan.
 
 #[export] Instance apis_strict :
   socket_api msg Client ;; socket_api msg Server -<< Apis := {}.
-#[export] Instance chan_strict : NETWORK side ;; FlipEff -<< Chan := {}.
+#[export] Instance chan_strict : NETWORK agent ;; FlipEff -<< Chan := {}.
 #[export] Instance proto_strict : Apis ;; Chan -<< Proto := {}.
 
 (* The instance used by [SharedChannel]; resolution finds another one. *)
@@ -255,7 +255,7 @@ Definition socket_psem e (ns : net_state) X (cmd : socket_api msg e X) : X :=
   | RECV s => ns s e
   end.
 
-Definition network_psem X (cmd : NETWORK side X) : X :=
+Definition network_psem X (cmd : NETWORK agent X) : X :=
   match cmd with DROP _ _ => tt end.
 
 (* [prob_of_contract] runs the flips itself: their result here is unused. *)
@@ -282,7 +282,7 @@ Module SharedChannel.
 Import LossySpecs PingSemantics.
 
 Section shared_channel.
-Let Hchan : NETWORK side ;; FlipEff -<< Chan := chan_strict.
+Let Hchan : NETWORK agent ;; FlipEff -<< Chan := chan_strict.
 Context {N : probDrStateMonad R net_state}.
 
 Definition lossy_prob_contract :=

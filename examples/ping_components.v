@@ -25,16 +25,16 @@ Close Scope nat_scope.
 (*                      builds from the generic provided in ping_common.v.    *)
 (******************************************************************************)
 
-Inductive side := Client | Server.
-HB.instance Definition _ := gen_eqMixin side.
+Inductive agent := Client | Server.
+HB.instance Definition _ := gen_eqMixin agent.
 
-Definition may_send (s d : side) (m : msg) : bool :=
+Definition may_send (s d : agent) (m : msg) : bool :=
   match s, d, m with
   | Client, Server, Ping | Server, Client, Pong => true
   | _, _, _ => false
   end.
 
-Abbreviation net_state := (queues msg side).
+Abbreviation net_state := (queues msg agent).
 Abbreviation chan_inv := (queues_inv may_send).
 
 Module Export PingPongM.
@@ -268,7 +268,7 @@ Context `{socket_api msg Client ;; socket_api msg Server -<< ProtoF}.
 Context {M : freerMonad ProtoF}.
 
 (** Every queue is empty. *)
-Definition ping_inv (ns : net_state) := ns = @empty_queues msg side.
+Definition ping_inv (ns : net_state) := ns = @empty_queues msg agent.
 
 Local Abbreviation round := (round_with (M := M) client server).
 
