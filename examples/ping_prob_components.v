@@ -190,6 +190,7 @@ Local Abbreviation ptransmit := prob_monad_ping.transmit.
 Module LossySpecs.
 Section specs.
 Context {N : probDrStateMonad R net_state} (p : {prob R}).
+Local Notation psucc := (p%:num.~%:i01).
 
 Definition spec_client : CLIENT ~~> N :=
   fun _ cmd => match cmd in CLIENT T return N T with
@@ -213,13 +214,18 @@ Definition spec_server : SERVER ~~> N :=
       else put ns0 >> Ret None
   end.
 
-(* A transmission succeeds with probability [1 - p]. *)
-Definition ref_ping_pong : ping_round ~~> N :=
-  fun _ cmd => match cmd in ping_round T return N T with
-  | one_round =>
-      ping_pong (transmit := ptransmit) p%:num.~%:i01
-  | retry_round fuel =>
-      ping_pongs (transmit := ptransmit) p%:num.~%:i01 fuel
+(* A round is observed through its success. *)
+Definition ping_success : forall T, ping_round T -> pred T :=
+  fun _ cmd => match cmd in ping_round T return pred T with
+  | one_round | retry_round _ => success_event
+  end.
+
+(* A transmission succeeds with probability [1 - p], a round with
+   [(1 - p) ^+ 2], and [fuel] retries with [p_retry] of that. *)
+Definition ping_success_prob : forall T, ping_round T -> {prob R} :=
+  fun _ cmd => match cmd with
+  | one_round => p_exchange_once psucc
+  | retry_round fuel => p_exchanges psucc fuel
   end.
 
 End specs.
@@ -277,9 +283,6 @@ Import LossySpecs PingSemantics.
 
 Section shared_channel.
 Let Hchan : NETWORK side ;; FlipEff -<< Chan := chan_strict.
-Let Happ : socket_api msg Client ;; socket_api msg Server -<< Apis :=
-  apis_strict.
-Let Hproto : Apis ;; Chan -<< Proto := proto_strict.
 Context {N : probDrStateMonad R net_state}.
 
 Definition lossy_prob_contract :=
@@ -338,6 +341,7 @@ Lemma h_flip q : h (inj (flipe q)) = bcoin q.
 Proof. exact: prob_of_contract_flip. Qed.
 
 Context (M : freerMonad Proto) (p : {prob R}).
+Local Notation psucc := (p%:num.~%:i01).
 
 Lemma put_transmit ns s d :
   put ns >> (c !~ (transmit p s d : M unit)) =
@@ -348,24 +352,20 @@ rewrite freer_to_prob_retE choice_bindDr !bindmskip to_prob_triggerE h_drop.
 by rewrite -bindA putgetput bindmskip putput.
 Qed.
 
-Lemma lossy_client_prob_correct :
-  forall T (cmd : CLIENT T),
-    (c !~ lossy_client (M := M) p cmd) =
-    spec_client (N := N) p cmd.
+Lemma lossy_client_prob_correct T (cmd : CLIENT T) :
+  (c !~ lossy_client (M := M) p cmd) = spec_client (N := N) p cmd.
 Proof.
-move=> _ [] /=;
+case: cmd=> /=;
   rewrite freer_to_prob_bindE to_prob_triggerE ?h_send ?h_wait bindA;
   bind_ext=> ns; rewrite bindA bindretf.
 - exact: put_transmit.
 - by case: (ns Server Client)=> [[]|]; rewrite freer_to_prob_retE.
 Qed.
 
-Lemma lossy_server_prob_correct :
-  forall T (cmd : SERVER T),
-    (c !~ lossy_server (M := M) p cmd) =
-    spec_server (N := N) p cmd.
+Lemma lossy_server_prob_correct T (cmd : SERVER T) :
+  (c !~ lossy_server (M := M) p cmd) = spec_server (N := N) p cmd.
 Proof.
-move=> _ [] /=; rewrite freer_to_prob_bindE to_prob_triggerE h_recv bindA.
+case: cmd=> /=; rewrite freer_to_prob_bindE to_prob_triggerE h_recv bindA.
 bind_ext=> ns; rewrite bindA bindretf.
 case: (ns Client Server)=> [[]|]; [| by rewrite freer_to_prob_retE ..].
 rewrite 2!freer_to_prob_bindE to_prob_triggerE h_reply !bindA.
@@ -391,7 +391,7 @@ Qed.
 
 Lemma lossy_ping_distribution :
   put empty_net >> (c !~ lossy_ping one_round) =
-  put empty_net >> exchange_once (M := N) (choose := choice) p%:num.~%:i01.
+  put empty_net >> exchange_once (M := N) (choose := choice) psucc.
 Proof.
 rewrite lossy_round_denote /round_of !bindA.
 rewrite -bindA putgetput /= choiceC !choice_bindDl !choice_bindDr.
@@ -406,7 +406,7 @@ Qed.
 
 Lemma lossy_pings_exchanges fuel :
   put empty_net >> (c !~ lossy_ping (retry_round fuel)) =
-  put empty_net >> exchanges (M := N) (choose := choice) p%:num.~%:i01 fuel.
+  put empty_net >> exchanges (M := N) (choose := choice) psucc fuel.
 Proof.
 have := lossy_ping_distribution.
 rewrite freer_to_prob_retry_until !lossy_round_denote.
@@ -417,21 +417,21 @@ Qed.
 
 Lemma denote_lossy_ping :
   put empty_net >> (c !~ lossy_ping one_round : N _) =
-  put empty_net >> ping_pong (transmit := ptransmit) p%:num.~%:i01.
+  put empty_net >> ping_pong (transmit := ptransmit) psucc.
 Proof.
 by rewrite lossy_ping_distribution ping_pong_distribution.
 Qed.
 
 Lemma denote_lossy_pings fuel :
   put empty_net >> (c !~ lossy_ping (retry_round fuel) : N _) =
-  put empty_net >> ping_pongs (transmit := ptransmit) p%:num.~%:i01 fuel.
+  put empty_net >> ping_pongs (transmit := ptransmit) psucc fuel.
 Proof.
 by rewrite lossy_pings_exchanges prob_monad_ping.ping_pongs_exchanges.
 Qed.
 
 Lemma lossy_ping_success_probability :
   put empty_net >> success_of (c !~ lossy_ping one_round : N _) =
-  put empty_net >> bcoin (p_exchange_once p%:num.~%:i01).
+  put empty_net >> bcoin (p_exchange_once psucc).
 Proof.
 rewrite success_ofE -bindA denote_lossy_ping bindA -success_ofE.
 by rewrite -ping_pong_successE ping_pong_success_probability.
@@ -439,22 +439,23 @@ Qed.
 
 Lemma lossy_ping_retry_success_probability fuel :
   put empty_net >> success_of (c !~ lossy_ping (retry_round fuel) : N _) =
-  put empty_net >> bcoin (p_exchanges p%:num.~%:i01 fuel).
+  put empty_net >> bcoin (p_exchanges psucc fuel).
 Proof.
 rewrite success_ofE -bindA denote_lossy_pings bindA -success_ofE.
 by rewrite -ping_pongs_successE ping_pong_retry_success_probability.
 Qed.
 
-Theorem lossy_ping_hoare_and_prob :
-  correct_component lossy_ping (no_contract ping_round) lossy_prob_contract
-    (fun _ ns => chan_inv ns /\ ping_inv ns) /\
-  prob_correct_component (N := N) lossy_ping lossy_prob_contract
-    empty_net (ref_ping_pong p).
+End shared_channel.
+
+Theorem lossy_ping_hoare_and_prob (N : probDrStateMonad R net_state)
+    (M : freerMonad Proto) (p : {prob R}) :
+  correct_component (lossy_ping (M := M) p) (no_contract ping_round)
+    lossy_prob_contract (fun _ ns => chan_inv ns /\ ping_inv ns) /\
+  prob_correct_component (N := N) (lossy_ping (M := M) p) lossy_prob_contract
+    empty_net ping_success (ping_success_prob p).
 Proof.
 split; first exact: lossy_ping_correct.
-by move=> _ [|fuel]; [exact: denote_lossy_ping | exact: denote_lossy_pings].
+move=> _ [|fuel]; first exact: lossy_ping_success_probability.
+exact: lossy_ping_retry_success_probability.
 Qed.
-
-End shared_channel.
-Check lossy_ping_hoare_and_prob.
 End SharedChannel.
