@@ -115,56 +115,55 @@ End Hoare.
 
 HB.export Hoare.
 
-(** ** State *)
+(* State *)
 
 Module hoare_state.
 Section hoare_state.
 Variable T : UU0.
 
-(** [get] returns the state and keeps it; [put s] replaces it with [s].
-    Both are always safe. *)
 Definition hoare_get : hoare T T :=
   mk_hoare setT (fun s x s' => x = s /\ s' = s).
 
 Definition hoare_put (s : T) : hoare T unit :=
   mk_hoare setT (fun _ _ s' => s' = s).
 
-Let putput s s' : hoare_put s >> hoare_put s' = hoare_put s'.
+Let get_bindE A (f : T -> hoare T A) :
+  hoare_get >>= f = mk_hoare (fun s => pre (f s) s) (fun s => post (f s) s).
 Proof.
-apply: hoare_ext=> [s0|s0 [] s1] /=; apply: propext.
-  by split=> // _; split.
-by split=> [[? [? [_ ->]]]|->] //; exists tt, s.
+apply: hoare_ext=> [s|s x s'] /=; apply: propext.
+  by split=> [[_ pre_f]|pre_f]; [apply: pre_f|split=> // ? ? [-> ->]].
+by split=> [[? [? [[-> ->]]]] //|post_f]; exists s, s.
 Qed.
+
+(** Binding after put s runs the continuation from s. *)
+Let put_bindE s A (f : unit -> hoare T A) :
+  hoare_put s >>= f = mk_hoare (fun=> pre (f tt) s) (fun=> post (f tt) s).
+Proof.
+apply: hoare_ext=> [s0|s0 x s1] /=; apply: propext.
+- by split=> [[[]]|] pre_f; [| split=>// -[] ? ->]; exact: pre_f.
+- by split=> [[[]] [?] [->] // | post_f]; exists tt, s.
+Qed.
+
+Let putput s s' : hoare_put s >> hoare_put s' = hoare_put s'.
+Proof. exact: put_bindE. Qed.
 
 Let putget s : hoare_put s >> hoare_get = hoare_put s >> Ret s.
 Proof.
-apply: hoare_ext=> [s0|s0 x s1] /=; apply: propext.
-  by split=> -[_ _]; split.
-by split=> [[[] [? [-> [-> ->]]]]|[[] [? [-> [<- <-]]]]]; exists tt, s.
+rewrite !put_bindE; congr mk_hoare.
+by apply: eq3_fun=> a b c; apply: propext; split; case=>-> ->.
 Qed.
 
 Let getput : hoare_get >>= hoare_put = skip.
 Proof.
-apply: hoare_ext=> [s0|s0 [] s1] /=; apply: propext.
-  by split=> // _; split.
-by split=> [[? [? [[-> _] ->]]]|[_ <-]] //; exists s0, s0.
+rewrite get_bindE; congr mk_hoare.
+by apply: eq3_fun=> a [] c; apply: propext; split=>[-> | [_->]].
 Qed.
 
 Let getget A (k : T -> T -> hoare T A) :
   hoare_get >>= (fun s => hoare_get >>= k s) =
   hoare_get >>= fun s => k s s.
 Proof.
-apply: hoare_ext=> [s0|s0 x s1] /=; apply: propext.
-  split=> [[_ sub]|[_ sub]].
-    split=> // ? ? [-> ->].
-    have [_ sub0] := sub s0 s0 (conj erefl erefl).
-    exact: (sub0 s0 s0 (conj erefl erefl)).
-  split=> // ? ? [-> ->]; split=> // ? ? [-> ->].
-  exact: (sub _ _ (conj erefl erefl)).
-split=> [[? [? [[-> ->] [? [? [[-> ->] k_post]]]]]]|].
-  by exists s0, s0.
-case=> ? [? [[-> ->] k_post]].
-by exists s0, s0; split=> //; exists s0, s0.
+by under eq_bind do rewrite get_bindE; rewrite !get_bindE.
 Qed.
 
 #[export]
@@ -181,53 +180,49 @@ Module hoare_nd.
 Section hoare_nd.
 Variable T : UU0.
 
-(** Demonic choice: safe where both branches are, and may end as either. *)
+(* demonic choice because it makes more sense I think *)
 Definition hoare_alt {A} (a b : hoare T A) : hoare T A :=
   mk_hoare (pre a `&` pre b) (fun s x => post a s x `|` post b s x).
 
+(* fail never terminates, if we can't enter its abort *)
 Definition hoare_fail {A} : hoare T A :=
   mk_hoare setT (fun _ _ => set0).
 
 Let altA A (a b c : hoare T A) :
   hoare_alt a (hoare_alt b c) = hoare_alt (hoare_alt a b) c.
-Proof. by apply: hoare_ext=> [s|s x s'] /=; apply: propext; tauto. Qed.
+Proof. by apply: hoare_ext=> * /=; apply: propext; tauto. Qed.
 
 Let altC A (a b : hoare T A) : hoare_alt a b = hoare_alt b a.
-Proof. by apply: hoare_ext=> [s|s x s'] /=; apply: propext; tauto. Qed.
+Proof. by apply: hoare_ext=> * /=; apply: propext; tauto. Qed.
 
 Let altmm A (a : hoare T A) : hoare_alt a a = a.
-Proof.
-by case: a=> pr po; apply: hoare_ext=> [s|s x s'] /=; apply: propext; tauto.
-Qed.
+Proof. by case: a=> ??; apply: hoare_ext=> * /=; apply: propext; tauto. Qed.
 
 Let altfailm A (a : hoare T A) : hoare_alt hoare_fail a = a.
-Proof.
-by case: a=> pr po; apply: hoare_ext=> [s|s x s'] /=; apply: propext; tauto.
-Qed.
+Proof. by case: a=> ??; apply: hoare_ext=> * /=; apply: propext; tauto. Qed.
 
 Let altmfail A (a : hoare T A) : hoare_alt a hoare_fail = a.
 Proof. by rewrite altC altfailm. Qed.
 
 Let bindfailf A B (k : A -> hoare T B) : hoare_fail >>= k = hoare_fail.
 Proof.
-apply: hoare_ext=> [s|s x s'] /=; apply: propext.
-  by split=> // _; split=> // ? ? [].
-by split=> // -[? [? []]].
+apply: hoare_ext=> * /=; apply: propext; split=> // [ [] ].
+- by split=> // ?? [].
+- by move=> ? [?] [].
 Qed.
 
 Let alt_bindDl A B (a b : hoare T A) (k : A -> hoare T B) :
   hoare_alt a b >>= k = hoare_alt (a >>= k) (b >>= k).
 Proof.
-apply: hoare_ext=> [s|s y s'] /=; apply: propext.
-  split=> [[[pre_a pre_b] sub]|[[pre_a sub_a] [pre_b sub_b]]].
-    by split; split=> // x s1 po; apply: sub; [left|right].
-  by split=> // x s1 [po|po]; [exact: sub_a|exact: sub_b].
-split=> [[x [s1 [[po|po] k_post]]]|[[x [s1 [po k_post]]]|]].
-- by left; exists x, s1.
-- by right; exists x, s1.
-- by exists x, s1; split=> //; left.
-case=> x [s1 [po k_post]].
-by exists x, s1; split=> //; right.
+apply: hoare_ext=> * /=; apply: propext.
+- split=> [[[pre_a pre_b] sub]|[[pre_a sub_a] [pre_b sub_b]]].
+  + by split; split=> // x s1 po; apply: sub; [left|right].
+  + by split=> // x s1 [po|po]; [exact: sub_a|exact: sub_b].
+- split=> [ [x] [s1] [ [|] ??] | [ [x] [s1] [??] | [x] [s1] [??] ] ].
+  + by left; exists x, s1.
+  + by right; exists x, s1.
+  + by exists x, s1; split=> //; left.
+  + by exists x, s1; split=> //; right.
 Qed.
 
 #[export]
