@@ -283,9 +283,6 @@ Import LossySpecs PingSemantics.
 
 Section shared_channel.
 Let Hchan : NETWORK side ;; FlipEff -<< Chan := chan_strict.
-Let Happ : socket_api msg Client ;; socket_api msg Server -<< Apis :=
-  apis_strict.
-Let Hproto : Apis ;; Chan -<< Proto := proto_strict.
 Context {N : probDrStateMonad R net_state}.
 
 Definition lossy_prob_contract :=
@@ -355,24 +352,20 @@ rewrite freer_to_prob_retE choice_bindDr !bindmskip to_prob_triggerE h_drop.
 by rewrite -bindA putgetput bindmskip putput.
 Qed.
 
-Lemma lossy_client_prob_correct :
-  forall T (cmd : CLIENT T),
-    (c !~ lossy_client (M := M) p cmd) =
-    spec_client (N := N) p cmd.
+Lemma lossy_client_prob_correct T (cmd : CLIENT T) :
+  (c !~ lossy_client (M := M) p cmd) = spec_client (N := N) p cmd.
 Proof.
-move=> _ [] /=;
+case: cmd=> /=;
   rewrite freer_to_prob_bindE to_prob_triggerE ?h_send ?h_wait bindA;
   bind_ext=> ns; rewrite bindA bindretf.
 - exact: put_transmit.
 - by case: (ns Server Client)=> [[]|]; rewrite freer_to_prob_retE.
 Qed.
 
-Lemma lossy_server_prob_correct :
-  forall T (cmd : SERVER T),
-    (c !~ lossy_server (M := M) p cmd) =
-    spec_server (N := N) p cmd.
+Lemma lossy_server_prob_correct T (cmd : SERVER T) :
+  (c !~ lossy_server (M := M) p cmd) = spec_server (N := N) p cmd.
 Proof.
-move=> _ [] /=; rewrite freer_to_prob_bindE to_prob_triggerE h_recv bindA.
+case: cmd=> /=; rewrite freer_to_prob_bindE to_prob_triggerE h_recv bindA.
 bind_ext=> ns; rewrite bindA bindretf.
 case: (ns Client Server)=> [[]|]; [| by rewrite freer_to_prob_retE ..].
 rewrite 2!freer_to_prob_bindE to_prob_triggerE h_reply !bindA.
