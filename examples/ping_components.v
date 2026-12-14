@@ -129,12 +129,12 @@ Inductive SERVER : effect :=
 Section c_s.
 Context {Fx : effect} `{socket_api msg Client -< Fx} {M : freerMonad Fx}.
 
-Definition answer : M outcome := answer_of (fun=> wait) tt.
+Definition await : M outcome := answer_of (fun=> wait) tt.
 
 Definition client : component (M := M) CLIENT Fx :=
   fun _ cmd => match cmd with
   | ASK => send
-  | AWAIT => answer
+  | AWAIT => await
   end.
 
 Lemma syn_client T (cmd : CLIENT T) :
@@ -163,7 +163,7 @@ Qed.
 
 End c_s.
 
-#[export] Hint Extern 0 (providesOnlyF answer) =>
+#[export] Hint Extern 0 (providesOnlyF await) =>
   solve [exact: (syn_client AWAIT)] : core.
 #[export] Hint Extern 0 (providesOnlyF (@client _ _ _ _ _)) =>
   solve [exact: syn_client] : core.

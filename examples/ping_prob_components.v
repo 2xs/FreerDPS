@@ -33,7 +33,7 @@ Definition lossy_client `{socket_api msg Client -< Fx} :
     component (M := M) CLIENT Fx :=
   fun _ cmd => match cmd with
   | ASK => send >> transmit p Client Server
-  | AWAIT => answer
+  | AWAIT => await
   end.
 
 Definition lossy_server `{socket_api msg Server -< Fx} :
