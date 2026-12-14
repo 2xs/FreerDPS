@@ -121,7 +121,7 @@ Definition ping_contract {ProtoF : effect}
 
 Inductive CLIENT : effect :=
 | ASK : CLIENT unit
-| ANSWER : CLIENT outcome.
+| AWAIT : CLIENT outcome.
 
 Inductive SERVER : effect :=
 | SERVE : SERVER (option unit).
@@ -134,7 +134,7 @@ Definition answer : M outcome := answer_of (fun=> wait) tt.
 Definition client : component (M := M) CLIENT Fx :=
   fun _ cmd => match cmd with
   | ASK => send
-  | ANSWER => answer
+  | AWAIT => answer
   end.
 
 Lemma syn_client T (cmd : CLIENT T) :
@@ -164,7 +164,7 @@ Qed.
 End c_s.
 
 #[export] Hint Extern 0 (providesOnlyF answer) =>
-  solve [exact: (syn_client ANSWER)] : core.
+  solve [exact: (syn_client AWAIT)] : core.
 #[export] Hint Extern 0 (providesOnlyF (@client _ _ _ _ _)) =>
   solve [exact: syn_client] : core.
 
@@ -202,7 +202,7 @@ Context {Fx Fout : effect} `{Fout -<? Fx} {M : freerMonad Fx}.
 (* here we use `round_of` because we don't have `transmit`. *)
 Definition round_with (cl : component (M := M) CLIENT Fx)
     (sv : component (M := M) SERVER Fx) : M outcome :=
-  round_of (cl _ ASK) (fun=> sv _ SERVE) (fun=> cl _ ANSWER).
+  round_of (cl _ ASK) (fun=> sv _ SERVE) (fun=> cl _ AWAIT).
 
 Definition ping_with (cl : component (M := M) CLIENT Fx)
     (sv : component (M := M) SERVER Fx) :
