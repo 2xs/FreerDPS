@@ -134,9 +134,11 @@ Context {R : realType} {Fin Fx : effect} `{HF : @FlipEff R -< Fx}.
 Context {S : UU0} {M : freerMonad Fx} {N : probDrStateMonad R S}.
 
 Definition prob_correct_component (compo : component (M := M) Fin Fx)
-    (c : prob_contract R Fx S) (s0 : S) (ref_proto : Fin ~~> N) :=
+    (c : prob_contract R Fx S) (s0 : S)
+    (event : forall T, Fin T -> pred T) (pr : forall T, Fin T -> {prob R}) :=
   forall T (cmd : Fin T),
-    put s0 >> (c !~ compo T cmd) = put s0 >> ref_proto T cmd.
+    put s0 >> ((c !~ compo T cmd : N T) >>= fun t => Ret (event T cmd t)) =
+    put s0 >> bcoin (pr T cmd).
 
 End prob_correct_component.
 

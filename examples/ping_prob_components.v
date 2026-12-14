@@ -214,13 +214,18 @@ Definition spec_server : SERVER ~~> N :=
       else put ns0 >> Ret None
   end.
 
-(* A transmission succeeds with probability [1 - p]. *)
-Definition ref_ping_pong : ping_round ~~> N :=
-  fun _ cmd => match cmd in ping_round T return N T with
-  | one_round =>
-      ping_pong (transmit := ptransmit) psucc
-  | retry_round fuel =>
-      ping_pongs (transmit := ptransmit) psucc fuel
+(* A round is observed through its success. *)
+Definition ping_success : forall T, ping_round T -> pred T :=
+  fun _ cmd => match cmd in ping_round T return pred T with
+  | one_round | retry_round _ => success_event
+  end.
+
+(* A transmission succeeds with probability [1 - p], a round with
+   [(1 - p) ^+ 2], and [fuel] retries with [p_retry] of that. *)
+Definition ping_success_prob : forall T, ping_round T -> {prob R} :=
+  fun _ cmd => match cmd with
+  | one_round => p_exchange_once psucc
+  | retry_round fuel => p_exchanges psucc fuel
   end.
 
 End specs.
@@ -451,10 +456,11 @@ Theorem lossy_ping_hoare_and_prob :
   correct_component lossy_ping (no_contract ping_round) lossy_prob_contract
     (fun _ ns => chan_inv ns /\ ping_inv ns) /\
   prob_correct_component (N := N) lossy_ping lossy_prob_contract
-    empty_net (ref_ping_pong p).
+    empty_net ping_success (ping_success_prob p).
 Proof.
 split; first exact: lossy_ping_correct.
-by move=> _ [|fuel]; [exact: denote_lossy_ping | exact: denote_lossy_pings].
+move=> _ [|fuel]; first exact: lossy_ping_success_probability.
+exact: lossy_ping_retry_success_probability.
 Qed.
 
 End shared_channel.
