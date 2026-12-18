@@ -25,16 +25,16 @@ Close Scope nat_scope.
 (*                      builds from the generic provided in ping_common.v.    *)
 (******************************************************************************)
 
-Inductive side := Client | Server.
-HB.instance Definition _ := gen_eqMixin side.
+Inductive agent := Client | Server.
+HB.instance Definition _ := gen_eqMixin agent.
 
-Definition may_send (s d : side) (m : msg) : bool :=
+Definition may_send (s d : agent) (m : msg) : bool :=
   match s, d, m with
   | Client, Server, Ping | Server, Client, Pong => true
   | _, _, _ => false
   end.
 
-Abbreviation net_state := (queues msg side).
+Abbreviation net_state := (queues msg agent).
 Abbreviation chan_inv := (queues_inv may_send).
 
 Module Export PingPongM.
@@ -121,7 +121,7 @@ Definition ping_contract {ProtoF : effect}
 
 Inductive CLIENT : effect :=
 | ASK : CLIENT unit
-| ANSWER : CLIENT outcome.
+| AWAIT : CLIENT outcome.
 
 Inductive SERVER : effect :=
 | SERVE : SERVER (option unit).
@@ -129,12 +129,12 @@ Inductive SERVER : effect :=
 Section c_s.
 Context {Fx : effect} `{socket_api msg Client -< Fx} {M : freerMonad Fx}.
 
-Definition answer : M outcome := answer_of (fun=> wait) tt.
+Definition await : M outcome := answer_of (fun=> wait) tt.
 
 Definition client : component (M := M) CLIENT Fx :=
   fun _ cmd => match cmd with
   | ASK => send
-  | ANSWER => answer
+  | AWAIT => await
   end.
 
 Lemma syn_client T (cmd : CLIENT T) :
@@ -163,8 +163,8 @@ Qed.
 
 End c_s.
 
-#[export] Hint Extern 0 (providesOnlyF answer) =>
-  solve [exact: (syn_client ANSWER)] : core.
+#[export] Hint Extern 0 (providesOnlyF await) =>
+  solve [exact: (syn_client AWAIT)] : core.
 #[export] Hint Extern 0 (providesOnlyF (@client _ _ _ _ _)) =>
   solve [exact: syn_client] : core.
 
@@ -202,7 +202,7 @@ Context {Fx Fout : effect} `{Fout -<? Fx} {M : freerMonad Fx}.
 (* here we use `round_of` because we don't have `transmit`. *)
 Definition round_with (cl : component (M := M) CLIENT Fx)
     (sv : component (M := M) SERVER Fx) : M outcome :=
-  round_of (cl _ ASK) (fun=> sv _ SERVE) (fun=> cl _ ANSWER).
+  round_of (cl _ ASK) (fun=> sv _ SERVE) (fun=> cl _ AWAIT).
 
 Definition ping_with (cl : component (M := M) CLIENT Fx)
     (sv : component (M := M) SERVER Fx) :
@@ -268,7 +268,7 @@ Context `{socket_api msg Client ;; socket_api msg Server -<< ProtoF}.
 Context {M : freerMonad ProtoF}.
 
 (** Every queue is empty. *)
-Definition ping_inv (ns : net_state) := ns = @empty_queues msg side.
+Definition ping_inv (ns : net_state) := ns = @empty_queues msg agent.
 
 Local Abbreviation round := (round_with (M := M) client server).
 

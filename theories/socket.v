@@ -28,8 +28,8 @@ Section sock_s.
 Context (msg : Type) (endpoint : eqType).
 
 Inductive socket_api (e : endpoint) : effect :=
-| SEND : endpoint -> msg -> socket_api e unit
-| RECV : endpoint -> socket_api e (option msg).
+| SEND (d : endpoint) (m : msg) : socket_api e unit
+| RECV (s : endpoint) : socket_api e (option msg).
 
 Definition queues := endpoint -> endpoint -> option msg.
 

@@ -26,14 +26,14 @@ Local Open Scope reals_ext_scope.
 (******************************************************************************)
 
 Section lossy_components.
-Context {Fx : effect} `{NETWORK side ;; FlipEff -<< Fx} {M : freerMonad Fx}.
+Context {Fx : effect} `{NETWORK agent ;; FlipEff -<< Fx} {M : freerMonad Fx}.
 Context (p : {prob R}).
 
 Definition lossy_client `{socket_api msg Client -< Fx} :
     component (M := M) CLIENT Fx :=
   fun _ cmd => match cmd with
   | ASK => send >> transmit p Client Server
-  | ANSWER => answer
+  | AWAIT => await
   end.
 
 Definition lossy_server `{socket_api msg Server -< Fx} :
@@ -45,7 +45,7 @@ End lossy_components.
 
 Section lossy_protocol.
 Context {Chan Apis ProtoF : effect}.
-Context `{Hchan : NETWORK side ;; FlipEff -<< Chan}.
+Context `{Hchan : NETWORK agent ;; FlipEff -<< Chan}.
 Context `{Happ : socket_api msg Client ;; socket_api msg Server -<< Apis}.
 Context `{Hproto : Apis ;; Chan -<< ProtoF}.
 Context {M : freerMonad ProtoF} (p : {prob R}).
@@ -72,7 +72,7 @@ Lemma pre_lossy_client T (cmd : CLIENT T) ns :
 Proof.
 case: cmd=> /=; last first.
   rewrite freer_contract_left // freer_contract_prodT freer_contract_left //.
-  exact: (pre_client ANSWER).
+  exact: (pre_client AWAIT).
 rewrite freer_to_hoare_bindE freer_contract_left // freer_contract_prodT.
 rewrite freer_contract_left //; split; first exact: (pre_client ASK).
 move=> _ ns1 /post_sendP ->.
@@ -123,7 +123,7 @@ by rewrite freer_contract_right // freer_contract_prodT=> /post_transmit.
 Qed.
 
 Lemma lossy_answer_run ns r ns' :
-  post (lossy_contract |~ cl ANSWER) ns r ns' ->
+  post (lossy_contract |~ cl AWAIT) ns r ns' ->
   ns' = consume_queue Server Client ns.
 Proof.
 rewrite /= freer_contract_left // freer_contract_prodT.
@@ -197,7 +197,7 @@ Definition spec_client : CLIENT ~~> N :=
   | ASK => get >>= fun ns =>
       let ns1 := fill_queue Client Server Ping ns in
       put (consume_queue Client Server ns1) <| p |> put ns1
-  | ANSWER => get >>= fun ns =>
+  | AWAIT => get >>= fun ns =>
       let answer := if ns Server Client is Some Pong then GotPong
         else LostPong in
       put (consume_queue Server Client ns) >> Ret answer
@@ -237,12 +237,12 @@ Module PingSemantics.
 (* [psem] matches on the commands, so the effects have to be concrete. *)
 Definition Apis : effect :=
   eplus (socket_api msg Client) (socket_api msg Server).
-Definition Chan : effect := eplus (NETWORK side) FlipEff.
+Definition Chan : effect := eplus (NETWORK agent) FlipEff.
 Definition Proto : effect := eplus Apis Chan.
 
 #[export] Instance apis_strict :
   socket_api msg Client ;; socket_api msg Server -<< Apis := {}.
-#[export] Instance chan_strict : NETWORK side ;; FlipEff -<< Chan := {}.
+#[export] Instance chan_strict : NETWORK agent ;; FlipEff -<< Chan := {}.
 #[export] Instance proto_strict : Apis ;; Chan -<< Proto := {}.
 
 (* The instance used by [SharedChannel]; resolution finds another one. *)
@@ -255,7 +255,7 @@ Definition socket_psem e (ns : net_state) X (cmd : socket_api msg e X) : X :=
   | RECV s => ns s e
   end.
 
-Definition network_psem X (cmd : NETWORK side X) : X :=
+Definition network_psem X (cmd : NETWORK agent X) : X :=
   match cmd with DROP _ _ => tt end.
 
 (* [prob_of_contract] runs the flips itself: their result here is unused. *)
@@ -282,7 +282,7 @@ Module SharedChannel.
 Import LossySpecs PingSemantics.
 
 Section shared_channel.
-Let Hchan : NETWORK side ;; FlipEff -<< Chan := chan_strict.
+Let Hchan : NETWORK agent ;; FlipEff -<< Chan := chan_strict.
 Context {N : probDrStateMonad R net_state}.
 
 Definition lossy_prob_contract :=
@@ -379,7 +379,7 @@ Local Abbreviation lossy_ping := (lossy_ping (M := M) p).
 Lemma lossy_round_denote :
   (c !~ round_with (lossy_client (M := M) p) (lossy_server p)) =
   round_of (spec_client (N := N) p ASK) (fun=> spec_server p SERVE)
-    (fun=> spec_client p ANSWER).
+    (fun=> spec_client p AWAIT).
 Proof.
 rewrite 2!freer_to_prob_bindE lossy_client_prob_correct.
 congr (_ >>= _).
