@@ -1,4 +1,4 @@
-From mathcomp Require Import ssreflect ssrfun ssrbool eqtype boolp
+From mathcomp Require Import ssreflect ssrfun ssrbool eqtype ssrnat seq boolp
   classical_sets.
 From FreerDPS Require Import effect freer contract hoare.
 
@@ -13,14 +13,18 @@ Local Open Scope classical_set_scope.
 (* the protocol.                                                              *)
 (*           socket_api e == the socket of endpoint e: SEND to a destination, *)
 (*                           RECV from a source                               *)
-(*                 queues == one slot per directed pair (src, dst) of         *)
-(*                           endpoints                                        *)
-(*           empty_queues == every slot is empty                              *)
-(*    fill_queue s d m qs == the slot (s, d) of qs now holds m                *)
-(*   consume_queue s d qs == the slot (s, d) of qs is now empty               *)
+(*                 queues == one FIFO queue per directed pair (src, dst) of   *)
+(*                           endpoints, indexed by the pair                   *)
+(*           empty_queues == every queue is empty                             *)
+(*   update_queue sd f qs == the queue sd of qs becomes f of itself           *)
+(*    fill_queue s d m qs == m is appended to the queue (s, d) of qs          *)
+(*   consume_queue s d qs == the head of the queue (s, d) of qs is removed    *)
 (*    socket_c may_send e == the contract of socket_api e: SEND d m requires  *)
-(*                           may_send e d m, RECV s returns the slot (s, e)   *)
+(*                           may_send e d m, RECV s returns the head of the   *)
+(*                           queue (s, e)                                     *)
 (* queues_inv may_send qs == every message in qs was allowed by may_send      *)
+(*      queues_inv_update == an update that keeps every message of its queue  *)
+(*                           allowed keeps queues_inv                         *)
 (*    syn_send / syn_recv == SEND and RECV only use the socket (frame rule)   *)
 (******************************************************************************)
 
@@ -31,32 +35,54 @@ Inductive socket_api (e : endpoint) : effect :=
 | SEND (d : endpoint) (m : msg) : socket_api e unit
 | RECV (s : endpoint) : socket_api e (option msg).
 
-Definition queues := endpoint -> endpoint -> option msg.
+Definition queues := endpoint * endpoint -> seq msg.
 
-Implicit Types (qs : queues) (s d : endpoint) (m : msg).
+Implicit Types (qs : queues) (s d : endpoint) (sd : endpoint * endpoint).
+Implicit Types (m : msg).
 
-Definition empty_queues : queues := fun _ _ => None.
+Definition empty_queues : queues := fun=> [::].
 
-Definition fill_queue s d m qs : queues :=
-  fun s' d' => if (s' == s) && (d' == d) then Some m else qs s' d'.
+Definition update_queue sd (f : seq msg -> seq msg) qs : queues :=
+  fun sd' => if sd' == sd then f (qs sd) else qs sd'.
 
-Definition consume_queue s d qs : queues :=
-  fun s' d' => if (s' == s) && (d' == d) then None else qs s' d'.
+Lemma update_queue_slot sd f qs : update_queue sd f qs sd = f (qs sd).
+Proof. by rewrite /update_queue eqxx. Qed.
 
-Lemma fill_queue_slot s d m qs : fill_queue s d m qs s d = Some m.
-Proof. by rewrite /fill_queue !eqxx. Qed.
+Fact update_queue_other sd f qs sd' :
+  sd' != sd -> update_queue sd f qs sd' = qs sd'.
+Proof. by rewrite /update_queue=> /negPf ->. Qed.
 
-Lemma consume_queue_slot s d qs : consume_queue s d qs s d = None.
-Proof. by rewrite /consume_queue !eqxx. Qed.
-
-Lemma consume_fill_queue s d m qs :
-  consume_queue s d (fill_queue s d m qs) = consume_queue s d qs.
+Lemma update_queue_comp sd f g qs :
+  update_queue sd f (update_queue sd g qs) = update_queue sd (f \o g) qs.
 Proof.
-by apply/eq2_fun=> s' d'; rewrite /consume_queue /fill_queue; case: ifP=> // ->.
+by apply: funext=> sd'; case: (sd' =P sd)=> [->|/eqP ne];
+  rewrite ?update_queue_slot ?update_queue_other.
+Qed.
+
+Lemma update_queue_id sd f qs : f (qs sd) = qs sd -> update_queue sd f qs = qs.
+Proof.
+move=> fid; apply: funext=> sd'.
+case: (sd' =P sd)=> [->|/eqP];
+  first by rewrite update_queue_slot.
+exact: update_queue_other.
+Qed.
+
+Definition fill_queue s d m qs := update_queue (s, d) (rcons^~ m) qs.
+
+Definition consume_queue s d qs := update_queue (s, d) behead qs.
+
+Lemma fill_queue_slot s d m qs :
+  fill_queue s d m qs (s, d) = rcons (qs (s, d)) m.
+Proof. exact: update_queue_slot. Qed.
+
+Lemma consume_fill_empty s d m :
+  consume_queue s d (fill_queue s d m empty_queues) = empty_queues.
+Proof.
+by rewrite /consume_queue update_queue_comp update_queue_id.
 Qed.
 
 Lemma consume_empty_queues s d : consume_queue s d empty_queues = empty_queues.
-Proof. by apply/eq2_fun=> s' d'; rewrite /consume_queue; case: ifP. Qed.
+Proof. exact: update_queue_id. Qed.
 
 Section socket_contract.
 Context (may_send : endpoint -> endpoint -> msg -> bool) (e : endpoint).
@@ -76,7 +102,7 @@ Definition socket_req qs : forall X, socket_api e X -> Prop :=
 Definition socket_promise qs : forall X, socket_api e X -> X -> Prop :=
   fun X cmd => match cmd with
   | SEND _ _ => fun _ => True
-  | RECV s => fun result => result = qs s e
+  | RECV s => fun result => result = ohead (qs (s, e))
   end.
 
 Definition socket_c : contract (socket_api e) queues :=
@@ -85,27 +111,32 @@ Definition socket_c : contract (socket_api e) queues :=
 End socket_contract.
 
 Definition queues_inv (may_send : endpoint -> endpoint -> msg -> bool) qs :=
-  forall s d m, qs s d = Some m -> may_send s d m.
+  forall s d, all (may_send s d) (qs (s, d)).
 
 Lemma queues_inv_empty may_send : queues_inv may_send empty_queues.
-Proof. by []. Qed.
+Proof. done. Qed.
+
+Lemma queues_inv_update may_send s d f qs :
+  (forall q, all (may_send s d) q -> all (may_send s d) (f q)) ->
+  queues_inv may_send qs -> queues_inv may_send (update_queue (s, d) f qs).
+Proof.
+move=> keep inv s' d'; rewrite /update_queue.
+by case: ifP=> [/eqP [-> ->]|_]; first apply/keep; exact: inv.
+Qed.
 
 Lemma queues_inv_consume may_send s d qs :
   queues_inv may_send qs -> queues_inv may_send (consume_queue s d qs).
-Proof.
-by move=> inv s' d' m; rewrite /consume_queue; case: ifP=> // _; exact: inv.
-Qed.
+Proof. by move=> *; apply: queues_inv_update=> // -[|? ?] //= /andP []. Qed.
 
 Lemma socket_handler_preserves_inv may_send e X (cmd : socket_api e X) :
   preserves_invariant (queues_inv may_send)
     (hoare_of_contract (socket_c may_send e) cmd).
 Proof.
-move=> qs x qs' + [-> _] inv s d m /=.
-rewrite /gen_requirement /gen_state_update /=.
-case: cmd x=> [d' m'|s'] x /= => [sendable|_].
-  rewrite /fill_queue; case: ifP=> [/andP [/eqP -> /eqP ->] [<-] // | _].
-  exact: inv.
-exact: queues_inv_consume.
+move=> qs + qs' + [-> _] inv.
+rewrite /gen_state_update /gen_requirement /=.
+case: cmd=> [d' m' |s'] x Hsend /=; last exact: queues_inv_consume.
+apply: queues_inv_update=> // q.
+by rewrite all_rcons Hsend.
 Qed.
 
 Section socket_syntax.
@@ -142,17 +173,16 @@ Proof. by rewrite -subTset=> qs _; exact/pre_to_hoare_triggerP. Qed.
 
 Lemma post_recvP s qs r qs' :
   post (c |~ (ptrigger (RECV e s) : M (option msg))) qs r qs' <->
-  qs' = consume_queue s e qs /\ r = qs s e.
+  qs' = consume_queue s e qs /\ r = ohead (qs (s, e)).
 Proof. exact: post_to_hoare_triggerP. Qed.
 
-(* A program over a socket keeps [queues_inv may_send]. *)
 Lemma socket_run_preserves_inv A (p : M A) :
   preserves_invariant (queues_inv may_send) (c |~ p).
 Proof.
 apply: to_hoare_preserves_invariant=> X cmd s r s' /=.
 rewrite /gen_requirement /gen_state_update /gen_promise.
 case: (prj cmd)=> [s_cmd|]; last by move=> _ [->].
-exact: (socket_handler_preserves_inv (cmd := s_cmd)).
+exact: socket_handler_preserves_inv.
 Qed.
 End socket_hoare.
 
