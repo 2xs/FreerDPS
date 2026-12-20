@@ -16,12 +16,12 @@ Local Open Scope classical_set_scope.
 (*                 queues == one FIFO queue per directed pair (src, dst) of   *)
 (*                           endpoints, indexed by the pair                   *)
 (*           empty_queues == every queue is empty                             *)
-(*   update_queue sd f qs == the queue sd of qs becomes f of itself           *)
-(*    fill_queue s d m qs == m is appended to the queue (s, d) of qs          *)
-(*   consume_queue s d qs == the head of the queue (s, d) of qs is removed    *)
+(*   update_queue f sd qs == the queue sd of qs becomes f of itself           *)
+(*     fill_queue sd m qs == m is appended to the queue sd of qs              *)
+(*    consume_queue sd qs == the head of the queue sd of qs is removed        *)
 (*    socket_c may_send e == the contract of socket_api e: SEND d m requires  *)
-(*                           may_send e d m, RECV s returns the head of the   *)
-(*                           queue (s, e)                                     *)
+(*                           may_send (e, d) m, RECV s returns the head of    *)
+(*                           the queue (s, e)                                 *)
 (* queues_inv may_send qs == every message in qs was allowed by may_send      *)
 (*      queues_inv_update == an update that keeps every message of its queue  *)
 (*                           allowed keeps queues_inv                         *)
@@ -153,18 +153,18 @@ Proof. by exists (frTrigger (RECV e s)). Qed.
 End socket_syntax.
 
 Section socket_hoare.
-Context (may_send : endpoint -> endpoint -> msg -> bool) (e : endpoint).
+Context (may_send : endpoint * endpoint -> msg -> bool) (e : endpoint).
 Context {Fx : effect} `{socket_api e -< Fx} {M : freerMonad Fx}.
 
 Local Abbreviation c := (socket_c may_send e).
 
 Lemma pre_send d m :
-  pre (c |~ (ptrigger (SEND e d m) : M unit)) = [set _ | may_send e d m].
+  pre (c |~ (ptrigger (SEND e d m) : M unit)) = [set _ | may_send (e, d) m].
 Proof. by apply/seteqP; split=> qs; rewrite pre_to_hoare_triggerP. Qed.
 
 Lemma post_sendP d m qs u qs' :
   post (c |~ (ptrigger (SEND e d m) : M unit)) qs u qs' <->
-  qs' = fill_queue e d m qs.
+  qs' = fill_queue (e, d) m qs.
 Proof. by rewrite post_to_hoare_triggerP; split=> [[]|]. Qed.
 
 Lemma pre_recv s :
@@ -173,7 +173,7 @@ Proof. by rewrite -subTset=> qs _; exact/pre_to_hoare_triggerP. Qed.
 
 Lemma post_recvP s qs r qs' :
   post (c |~ (ptrigger (RECV e s) : M (option msg))) qs r qs' <->
-  qs' = consume_queue s e qs /\ r = ohead (qs (s, e)).
+  qs' = consume_queue (s, e) qs /\ r = ohead (qs (s, e)).
 Proof. exact: post_to_hoare_triggerP. Qed.
 
 Lemma socket_run_preserves_inv A (p : M A) :
