@@ -28,10 +28,10 @@ Close Scope nat_scope.
 Inductive agent := Client | Server.
 HB.instance Definition _ := gen_eqMixin agent.
 
-Definition may_send (s d : agent) (m : msg) : bool :=
-  match s, d, m with
-  | Client, Server, Ping | Server, Client, Pong => true
-  | _, _, _ => false
+Definition may_send (sd : agent * agent) (m : msg) : bool :=
+  match sd, m with
+  | (Client, Server), Ping | (Server, Client), Pong => true
+  | _, _ => false
   end.
 
 Abbreviation net_state := (queues msg agent).
@@ -93,8 +93,8 @@ Qed.
 Lemma s_p_run (s s' : net_state) (p : option unit)
   (run : post (server_c |~ (S_p : M _)) s p s') :
   s' = if p is Some _
-    then fill_queue Server Client Pong (consume_queue Client Server s)
-    else consume_queue Client Server s.
+    then fill_queue (Server, Client) Pong (consume_queue (Client, Server) s)
+    else consume_queue (Client, Server) s.
 Proof.
 move: run; rewrite freer_to_hoare_bindE.
 case=> -[[]|] [s1] [/post_recvP [-> _]] /=; [|by rewrite post_ret=> -[<- <-]..].
@@ -155,9 +155,9 @@ Qed.
 Theorem client_correct :
   correct_component client (no_contract CLIENT) client_c (fun=> chan_inv).
 Proof.
-move=> ? ns inv ? cmd _; split;
+move=> ?? inv *; split;
   first exact: pre_client.
-move=> t ns' run; split=> //.
+move=> ?? run; split=> //.
 exact/socket_run_preserves_inv/inv/run/pre_client.
 Qed.
 
@@ -186,9 +186,9 @@ Proof. by case: cmd; rewrite s_p_respect. Qed.
 Theorem server_correct :
   correct_component server (no_contract SERVER) server_c (fun=> chan_inv).
 Proof.
-move=> ? ns inv ? cmd _; split;
+move=> ?? inv *; split;
   first exact: pre_server.
-move=> t ns' run; split=> //.
+move=> ?? run; split=> //.
 exact/socket_run_preserves_inv/inv/run/pre_server.
 Qed.
 End s_s.
@@ -267,7 +267,6 @@ Context {ProtoF : effect}.
 Context `{socket_api msg Client ;; socket_api msg Server -<< ProtoF}.
 Context {M : freerMonad ProtoF}.
 
-(** Every queue is empty. *)
 Definition ping_inv (ns : net_state) := ns = @empty_queues msg agent.
 
 Local Abbreviation round := (round_with (M := M) client server).
@@ -279,12 +278,11 @@ move=> ->; rewrite /round_with /round_of /= bindA.
 rewrite freer_to_hoare_bindE freer_contract_left //.
 case=> -[] [s1] [/post_sendP ->].
 rewrite freer_to_hoare_bindE freer_contract_right //.
-case=> served [s2] [/s_p_run ->]; rewrite !consume_fill_queue.
-case: served=> [[]|]; rewrite consume_empty_queues;
-  last by rewrite post_ret=> -[_ <-].
+case=> served [s2] [/s_p_run ->]; rewrite consume_fill_empty.
+case: served=> [[]|]; last by rewrite post_ret=> -[_ <-].
 rewrite freer_to_hoare_bindE freer_contract_left //.
 case=> reply [?] [/post_recvP [-> _]].
-rewrite consume_fill_queue consume_empty_queues.
+rewrite consume_fill_empty.
 by case: reply=> [[]|]; rewrite post_ret=> -[_ <-].
 Qed.
 
@@ -318,7 +316,7 @@ move=> sin ns [cinv pinv] T cmd req.
 have [ping_pre ping_post] := ping_with_correct client_ping_correct
   server_ping_correct cinv req.
 split=> // t ns' run; have [_ cinv'] := ping_post t ns' run.
-by split=> //; split=> //; exact: post_ping_with pinv run.
+by do 2 split=>//; exact: post_ping_with pinv run.
 Qed.
 
 End proto_empty.
