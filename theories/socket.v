@@ -42,60 +42,60 @@ Implicit Types (m : msg).
 
 Definition empty_queues : queues := fun=> [::].
 
-Definition update_queue sd (f : seq msg -> seq msg) qs : queues :=
+Definition update_queue (f : seq msg -> seq msg) sd qs : queues :=
   fun sd' => if sd' == sd then f (qs sd) else qs sd'.
 
-Lemma update_queue_slot sd f qs : update_queue sd f qs sd = f (qs sd).
+Lemma update_queue_slot f sd qs : update_queue f sd qs sd = f (qs sd).
 Proof. by rewrite /update_queue eqxx. Qed.
 
-Fact update_queue_other sd f qs sd' :
-  sd' != sd -> update_queue sd f qs sd' = qs sd'.
+Fact update_queue_other f sd qs sd' :
+  sd' != sd -> update_queue f sd qs sd' = qs sd'.
 Proof. by rewrite /update_queue=> /negPf ->. Qed.
 
-Lemma update_queue_comp sd f g qs :
-  update_queue sd f (update_queue sd g qs) = update_queue sd (f \o g) qs.
+#[local] Hint Extern 0 (update_queue _ _ _ _ = _) =>
+  solve [apply: update_queue_other; done] : core.
+
+Lemma update_queue_comp f g sd qs :
+  update_queue f sd (update_queue g sd qs) = update_queue (f \o g) sd qs.
 Proof.
 by apply: funext=> sd'; case: (sd' =P sd)=> [->|/eqP ne];
   rewrite ?update_queue_slot ?update_queue_other.
 Qed.
 
-Lemma update_queue_id sd f qs : f (qs sd) = qs sd -> update_queue sd f qs = qs.
+Lemma update_queue_id f sd qs : f (qs sd) = qs sd -> update_queue f sd qs = qs.
 Proof.
 move=> fid; apply: funext=> sd'.
-case: (sd' =P sd)=> [->|/eqP];
-  first by rewrite update_queue_slot.
-exact: update_queue_other.
+by case: (sd' =P sd)=> [->|/eqP ne]; rewrite ?update_queue_slot.
 Qed.
 
-Definition fill_queue s d m qs := update_queue (s, d) (rcons^~ m) qs.
+Definition fill_queue sd m := update_queue (rcons^~ m) sd.
 
-Definition consume_queue s d qs := update_queue (s, d) behead qs.
+Definition consume_queue := update_queue behead.
 
-Lemma fill_queue_slot s d m qs :
-  fill_queue s d m qs (s, d) = rcons (qs (s, d)) m.
+Lemma fill_queue_slot sd m qs : fill_queue sd m qs sd = rcons (qs sd) m.
 Proof. exact: update_queue_slot. Qed.
 
-Lemma consume_fill_empty s d m :
-  consume_queue s d (fill_queue s d m empty_queues) = empty_queues.
+Lemma consume_fill_empty sd m :
+  consume_queue sd (fill_queue sd m empty_queues) = empty_queues.
 Proof.
 by rewrite /consume_queue update_queue_comp update_queue_id.
 Qed.
 
-Lemma consume_empty_queues s d : consume_queue s d empty_queues = empty_queues.
+Lemma consume_empty_queues sd : consume_queue sd empty_queues = empty_queues.
 Proof. exact: update_queue_id. Qed.
 
 Section socket_contract.
-Context (may_send : endpoint -> endpoint -> msg -> bool) (e : endpoint).
+Context (may_send : endpoint * endpoint -> msg -> bool) (e : endpoint).
 
 Definition socket_step qs : forall X, socket_api e X -> X -> queues :=
   fun X cmd _ => match cmd with
-  | SEND d m => fill_queue e d m qs
-  | RECV s => consume_queue s e qs
+  | SEND d m => fill_queue (e, d) m qs
+  | RECV s => consume_queue (s, e) qs
   end.
 
 Definition socket_req qs : forall X, socket_api e X -> Prop :=
   fun X cmd => match cmd with
-  | SEND d m => may_send e d m
+  | SEND d m => may_send (e, d) m
   | RECV _ => True
   end.
 
@@ -110,22 +110,23 @@ Definition socket_c : contract (socket_api e) queues :=
 
 End socket_contract.
 
-Definition queues_inv (may_send : endpoint -> endpoint -> msg -> bool) qs :=
-  forall s d, all (may_send s d) (qs (s, d)).
+Definition queues_inv (may_send : endpoint * endpoint -> msg -> bool) qs :=
+  forall sd, all (may_send sd) (qs sd).
 
 Lemma queues_inv_empty may_send : queues_inv may_send empty_queues.
 Proof. done. Qed.
 
-Lemma queues_inv_update may_send s d f qs :
-  (forall q, all (may_send s d) q -> all (may_send s d) (f q)) ->
-  queues_inv may_send qs -> queues_inv may_send (update_queue (s, d) f qs).
+Lemma queues_inv_update may_send f sd qs :
+  (forall q, all (may_send sd) q -> all (may_send sd) (f q)) ->
+  queues_inv may_send qs -> queues_inv may_send (update_queue f sd qs).
 Proof.
-move=> keep inv s' d'; rewrite /update_queue.
-by case: ifP=> [/eqP [-> ->]|_]; first apply/keep; exact: inv.
+move=> keep inv sd'; case: (sd' =P sd)=> [->|/eqP ne];
+  rewrite ?update_queue_slot ?update_queue_other //.
+exact:keep.
 Qed.
 
-Lemma queues_inv_consume may_send s d qs :
-  queues_inv may_send qs -> queues_inv may_send (consume_queue s d qs).
+Lemma queues_inv_consume may_send sd qs :
+  queues_inv may_send qs -> queues_inv may_send (consume_queue sd qs).
 Proof. by move=> *; apply: queues_inv_update=> // -[|? ?] //= /andP []. Qed.
 
 Lemma socket_handler_preserves_inv may_send e X (cmd : socket_api e X) :
