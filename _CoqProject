@@ -28,3 +28,5 @@
 ./examples/ping_components.v
 ./examples/ping_prob_components.v
 ./examples/test_provide_transitivity.v
+./examples/test_semantics.v
+./examples/smram.v
