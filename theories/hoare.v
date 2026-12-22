@@ -416,6 +416,14 @@ End RetryFacts.
 
 End GenericToHoareSection.
 
+(** A client program run on top of a component, seen through the lower
+    contract, is the client denoted with the component's Hoare view. *)
+Lemma freer_to_hoare_component {Fin Fx F : effect} `{F -<? Fx}
+    {MI : freerMonad Fin} {M : freerMonad Fx} {S : Type} (c : contract F S)
+    (compo : Fin ~~> M) (A : UU0) (p : MI A) :
+  (c |~ denote M compo A p) = denote _ (fun X cmd => c |~ compo X cmd) A p.
+Proof. exact: denote_fusion. Qed.
+
 Lemma to_hoare_preserves_invariant {Fx F : effect} `{F -<? Fx}
   {M : freerMonad Fx} {S : Type}
   (invariant : set S) (c : contract F S)
@@ -511,6 +519,37 @@ case=> syntax; elim: syntax m=>
 Qed.
 
 End contract_correspondance.
+
+(** The same, for a program over [F] (resp. [G]) lifted into [Fx]: the
+    shared contract is replaced by [cf] (resp. [cg]) on the program
+    itself. *)
+Section contract_lift.
+Context {Fx F G : effect} `{F ;; G -<< Fx} {M : freerMonad Fx}
+  {T : Type} {U : UU0} (cf : contract F T) (cg : contract G T).
+
+Lemma freer_contract_liftl {MF : freerMonad F} (m : MF U) :
+  (cf -^- cg |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) =
+  (cf |~ m).
+Proof.
+rewrite /freer_to_hoare denote_fusion; congr (denote _ _ U m).
+apply: functional_extensionality_dep=> A; apply: boolp.funext=> cmd.
+rewrite /ptrigger denote_trigger /hoare_of_contract /sharedcontractprod /=.
+rewrite /gen_state_update /gen_requirement /gen_promise /= injK_Some injK_None.
+by apply: hoare_ext=> *; rewrite /= andPT.
+Qed.
+
+Lemma freer_contract_liftr {MG : freerMonad G} (m : MG U) :
+  (cf -^- cg |~ denote M (fun X (cmd : G X) => ptrigger cmd) U m) =
+  (cg |~ m).
+Proof.
+rewrite /freer_to_hoare denote_fusion; congr (denote _ _ U m).
+apply: functional_extensionality_dep=> A; apply: boolp.funext=> cmd.
+rewrite /ptrigger denote_trigger /hoare_of_contract /sharedcontractprod /=.
+rewrite /gen_state_update /gen_requirement /gen_promise /= injK_Some injK_None.
+by apply: hoare_ext=> *; rewrite /= andTP.
+Qed.
+
+End contract_lift.
 Section syntax_inclusion.
 Context {Fx F G : effect} `{F -< G} `{G -< Fx}.
 Context {M : freerMonad Fx} {A : Type}.
