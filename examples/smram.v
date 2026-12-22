@@ -13,12 +13,9 @@
 
 From HB Require Import structures.
 From mathcomp Require Import ssreflect ssrfun ssrbool eqtype choice.
-From mathcomp Require Import boolp reals Rstruct.
-From infotheo Require Import fsdist.
+From mathcomp Require Import boolp.
 From monae Require Import hierarchy.
 From FreerDPS Require Import all_freerdps.
-
-Local Abbreviation R := Rdefinitions.R.
 
 Local Open Scope contract_scope.
 
@@ -193,8 +190,8 @@ Definition dram_promise (view : memory_view) (A : Type) (cmd : DRAM A) :
   end.
 Arguments dram_promise view [A] cmd _.
 
-Definition dram_specs : contract R DRAM memory_view :=
-  make_det_contract update_dram_view no_requirement dram_promise.
+Definition dram_specs : contract DRAM memory_view :=
+  make_contract update_dram_view no_requirement dram_promise.
 
 (** *** Memory Controller Specification *)
 
@@ -215,8 +212,8 @@ Definition memory_controller_promise (view : memory_view) (A : Type)
   end.
 Arguments memory_controller_promise view [A] cmd _.
 
-Definition mc_specs : contract R MEMORY_CONTROLLER memory_view :=
-  make_det_contract update_memory_controller_view no_requirement
+Definition mc_specs : contract MEMORY_CONTROLLER memory_view :=
+  make_contract update_memory_controller_view no_requirement
     memory_controller_promise.
 
 (** ** Main Theorem *)
@@ -233,134 +230,110 @@ Section memory_controller_correct.
 Context {Fx : effect} {mem : DRAM ;; STORE bool -<< Fx} {vga : VGA -< Fx}.
 Context {vga_dram : @Distinguish Fx VGA DRAM vga mem.(p1).(may_prov)}.
 Context {vga_store : @Distinguish Fx VGA (STORE bool) vga mem.(p2).(may_prov)}.
-Context {M : inductiveFreerMonad Fx}.
+Context {M : freerMonad Fx}.
 
 Local Abbreviation mem_specs :=
-  (dram_specs -*- store_specs R bool : contract R Fx (memory_view * bool)).
+  (dram_specs -*- store_specs bool : contract Fx (memory_view * bool)).
 
-(** Each primitive, run from a point mass. *)
+(** Each primitive, one at a time. *)
 
 Lemma dram_trigger_pre {A : Type} (cmd : DRAM A) (view : memory_view)
     (lock : bool) :
-  pre (mem_specs |~ (ptrigger cmd : M A)) (fsdist1 (view, lock)).
+  pre (mem_specs |~ (ptrigger cmd : M A)) (view, lock).
 Proof.
-rewrite to_hoare_triggerE /=; apply/contractprod_requirement1.
-split; last exact: distinguished_caller.
-by rewrite provided_callerP; exists view.
+rewrite to_hoare_triggerE /= {1}/gen_requirement /=.
+by split; [rewrite provided_callerP | exact: distinguished_caller].
 Qed.
 
 Lemma dram_trigger_post {A : Type} (cmd : DRAM A) (view : memory_view)
-    (lock : bool) (x : A) (d : R.-dist (memory_view * bool)) :
-  post (mem_specs |~ (ptrigger cmd : M A)) (fsdist1 (view, lock)) x d ->
-  d = fsdist1 (update_dram_view view cmd x, lock) /\ dram_promise view cmd x.
+    (lock : bool) (x : A) (s' : memory_view * bool) :
+  post (mem_specs |~ (ptrigger cmd : M A)) (view, lock) x s' ->
+  s' = (update_dram_view view cmd x, lock) /\ dram_promise view cmd x.
 Proof.
-rewrite to_hoare_triggerE /= => -[->] /contractprod_promise1 [].
-rewrite /gen_promise injK_Some => -[_ [/fsdist1_inj <- promise_x]] _.
-split=> //.
-rewrite /gen_state_update /= fsdist1bind /gen_state_update injK_Some injK_None.
-by rewrite /= !fsdist1bind dist_pair1.
+rewrite to_hoare_triggerE /= {1}/gen_state_update {1}/gen_promise /=.
+by rewrite /gen_state_update /gen_promise /= injK_Some injK_None=> -[-> []].
 Qed.
 
 Lemma vga_trigger_pre {A : Type} (cmd : VGA A) (view : memory_view)
     (lock : bool) :
-  pre (mem_specs |~ (ptrigger cmd : M A)) (fsdist1 (view, lock)).
+  pre (mem_specs |~ (ptrigger cmd : M A)) (view, lock).
 Proof.
-rewrite to_hoare_triggerE /=; apply/contractprod_requirement1.
+rewrite to_hoare_triggerE /= {1}/gen_requirement /=.
 by split; exact: distinguished_caller.
 Qed.
 
 Lemma vga_trigger_post {A : Type} (cmd : VGA A) (view : memory_view)
-    (lock : bool) (x : A) (d : R.-dist (memory_view * bool)) :
-  post (mem_specs |~ (ptrigger cmd : M A)) (fsdist1 (view, lock)) x d ->
-  d = fsdist1 (view, lock).
+    (lock : bool) (x : A) (s' : memory_view * bool) :
+  post (mem_specs |~ (ptrigger cmd : M A)) (view, lock) x s' ->
+  s' = (view, lock).
 Proof.
-rewrite to_hoare_triggerE /= => -[-> _].
-by rewrite /gen_state_update /= fsdist1bind /gen_state_update !injK_None
-  dist_pair1.
+rewrite to_hoare_triggerE /= {1}/gen_state_update {1}/gen_promise /=.
+by rewrite /gen_state_update !injK_None=> -[].
 Qed.
 
 Lemma get_lock_pre (view : memory_view) (lock : bool) :
-  pre (mem_specs |~ (iget : M bool)) (fsdist1 (view, lock)).
+  pre (mem_specs |~ (iget : M bool)) (view, lock).
 Proof.
-rewrite to_hoare_triggerE /=; apply/contractprod_requirement1.
-split; first exact: distinguished_caller.
-by rewrite provided_callerP; exists lock.
+rewrite to_hoare_triggerE /= {1}/gen_requirement /=.
+by split; [exact: distinguished_caller | rewrite provided_callerP].
 Qed.
 
 Lemma get_lock_post (view : memory_view) (lock reg : bool)
-    (d : R.-dist (memory_view * bool)) :
-  post (mem_specs |~ (iget : M bool)) (fsdist1 (view, lock)) reg d ->
-  reg = lock /\ d = fsdist1 (view, lock).
+    (s' : memory_view * bool) :
+  post (mem_specs |~ (iget : M bool)) (view, lock) reg s' ->
+  reg = lock /\ s' = (view, lock).
 Proof.
-rewrite to_hoare_triggerE /= => -[->] /contractprod_promise1 [_].
-rewrite /gen_promise injK_Some => -[_ [/fsdist1_inj <- <-]].
-split=> //.
-rewrite /gen_state_update /= fsdist1bind /gen_state_update injK_None.
-by rewrite injK_Some /= !fsdist1bind dist_pair1.
+rewrite to_hoare_triggerE /= {1}/gen_state_update {1}/gen_promise /=.
+by rewrite /gen_state_update /gen_promise /= injK_Some injK_None=> -[-> [_ <-]].
 Qed.
-
-Local Abbreviation smram_inv d_mc d_mem :=
-  (exists view_mc view_mem,
-    d_mc = fsdist1 view_mc /\ d_mem = fsdist1 view_mem /\
-    smram_pred view_mc view_mem).
 
 Lemma memory_controller_correct_component :
   correct_component (memory_controller (M := M)) mc_specs mem_specs
-    (fun d_mc d_mem => smram_inv d_mc d_mem).
+    smram_pred.
 Proof.
-move=> _ _ [view_mc [[view lock] [-> [-> [/= -> agree]]]]] A cmd _.
+move=> view_mc [view lock] [/= -> agree] A cmd _.
 case: cmd=> [[] addr | [] addr val] /=.
 - split; first exact: dram_trigger_pre.
-  move=> x d /(dram_trigger_post (MakeDRAM (ReadFrom addr))) [-> /= ->].
-  rewrite !fsdist1bind; split; first by exists view_mc; split=> // _ /agree.
-  by exists view_mc, (view, true).
+  move=> x s' /(dram_trigger_post (MakeDRAM (ReadFrom addr))) [-> /= ->].
+  by split; [move=> _ /agree | split].
 - split.
     rewrite freer_to_hoare_bindE; split; first exact: get_lock_pre.
-    move=> reg d /get_lock_post [-> ->] /=.
+    move=> reg s /get_lock_post [-> ->] /=.
     case: (in_smram addr); first exact: vga_trigger_pre.
     exact: dram_trigger_pre.
-  rewrite freer_to_hoare_bindE=> x d' [reg [d [/get_lock_post [-> ->] post_k]]].
-  rewrite !fsdist1bind; split; first by exists view_mc; split=> // -[].
+  rewrite freer_to_hoare_bindE=> x s'' [reg [s [/get_lock_post [-> ->] post_k]]].
+  split; first by case.
   move: post_k => /=; case: (in_smram addr).
-    move/(vga_trigger_post (MakeVGA (ReadFrom addr)))=> ->.
-    by exists view_mc, (view, true).
-  move/(dram_trigger_post (MakeDRAM (ReadFrom addr)))=> [-> _].
-  by exists view_mc, (view, true).
+    by move/(vga_trigger_post (MakeVGA (ReadFrom addr)))=> ->.
+  by move/(dram_trigger_post (MakeDRAM (ReadFrom addr)))=> [-> _].
 - split; first exact: dram_trigger_pre.
-  move=> x d /(dram_trigger_post (MakeDRAM (WriteTo addr val))) [-> _].
-  rewrite !fsdist1bind; split; first by exists view_mc.
-  exists (update_memory_view_address view_mc addr val).
-  exists (update_memory_view_address view addr val, true).
-  do 3!split=> //.
-  move=> addr' /agree; rewrite /update_memory_view_address /=.
+  move=> x s' /(dram_trigger_post (MakeDRAM (WriteTo addr val))) [-> _].
+  split=> //; split=> // addr' /agree; rewrite /= /update_memory_view_address /=.
   by case: address_eq_dec.
 split.
   rewrite freer_to_hoare_bindE; split; first exact: get_lock_pre.
-  move=> reg d /get_lock_post [-> ->] /=.
+  move=> reg s /get_lock_post [-> ->] /=.
   case: (in_smram addr); first exact: vga_trigger_pre.
   exact: dram_trigger_pre.
-rewrite freer_to_hoare_bindE=> x d' [reg [d [/get_lock_post [-> ->] post_k]]].
-rewrite !fsdist1bind; split; first by exists view_mc.
+rewrite freer_to_hoare_bindE=> x s'' [reg [s [/get_lock_post [-> ->] post_k]]].
+split=> //.
 move: post_k => /=; case smram_addr: (in_smram addr).
-  move/(vga_trigger_post (MakeVGA (WriteTo addr val)))=> ->.
-  by exists view_mc, (view, true).
+  by move/(vga_trigger_post (MakeVGA (WriteTo addr val)))=> ->.
 move/(dram_trigger_post (MakeDRAM (WriteTo addr val)))=> [-> _].
-exists view_mc, (update_memory_view_address view addr val, true).
-do 3!split=> //.
-move=> addr' smram_addr'; rewrite /update_memory_view_address /=.
+split=> // addr' smram_addr'; rewrite /= /update_memory_view_address /=.
 case: (address_eq_dec addr addr')=> [same_addr | diff_addr] /=.
   by move: smram_addr; rewrite (in_smram_morphism _ _ same_addr) smram_addr'.
 exact: agree.
 Qed.
 
 Theorem memory_controller_correct (view : memory_view) (sem : semantics Fx)
-    (comp : compliant_semantics mem_specs (fsdist1 (view, true)) sem) :
-  compliant_semantics mc_specs (fsdist1 view)
+    (comp : compliant_semantics mem_specs (view, true) sem) :
+  compliant_semantics mc_specs view
     (derive_semantics (memory_controller (M := M)) sem).
 Proof.
 apply: correct_component_derives_compliant_semantics comp.
   exact: memory_controller_correct_component.
-by exists view, (view, true).
+by [].
 Qed.
 
 End memory_controller_correct.
