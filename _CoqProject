@@ -18,6 +18,7 @@
 ./theories/lossy_channel.v
 ./theories/prob_state.v
 ./theories/prob_contract.v
+./theories/semantics.v
 ./theories/all_freerdps.v
 
 ./examples/airlock.v
