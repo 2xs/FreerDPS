@@ -115,7 +115,7 @@ Inductive ping_round : effect :=
 | retry_round : nat -> ping_round outcome.
 
 Definition ping_contract {ProtoF : effect}
-    `{socket_api msg Client ;; socket_api msg Server -<< ProtoF} :
+    `{[:: socket_api msg Client; socket_api msg Server] -<< ProtoF} :
   contract ProtoF net_state :=
   client_c -^- server_c.
 
@@ -264,7 +264,7 @@ End proto_s.
 
 Section proto_empty.
 Context {ProtoF : effect}.
-Context `{socket_api msg Client ;; socket_api msg Server -<< ProtoF}.
+Context `{[:: socket_api msg Client; socket_api msg Server] -<< ProtoF}.
 Context {M : freerMonad ProtoF}.
 
 Definition ping_inv (ns : net_state) := ns = @empty_queues msg agent.
