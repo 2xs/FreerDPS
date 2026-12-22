@@ -6,7 +6,8 @@
 
 (* CLAUDE: new file.  Port of FreeSpec's examples/smram.v (lthms/FreeSpec
    d4e2f3a), the example which uses [derive_semantics].  Changes: the
-   [Parameters] are section variables; [StrictProvide3] becomes
+   [Parameters] are section variables; [address] is an [eqType] instead of
+   a setoid with a decidable equality; [StrictProvide3] becomes
    [DRAM ;; STORE bool -<< Fx] plus [VGA -< Fx] and two [Distinguish]
    instances; the inductive callee obligations are written as functions;
    witnesses are point masses, as everywhere in FreerDPS. *)
@@ -69,13 +70,7 @@ Section smram.
 (** We leave how the memory is actually addressed (in terms of memory cell
     addresses and contents) as a parameter of the model. *)
 
-Variables (address cell : Type)
-  (address_eq : address -> address -> Prop)
-  (address_eq_dec : forall addr addr' : address,
-    {address_eq addr addr'} + {~ address_eq addr addr'})
-  (in_smram : address -> bool)
-  (in_smram_morphism : forall addr addr' : address,
-    address_eq addr addr' -> in_smram addr = in_smram addr').
+Variables (address : eqType) (cell : Type) (in_smram : address -> bool).
 
 (** ** VGA and DRAM Controllers *)
 
@@ -165,7 +160,7 @@ HB.instance Definition _ := gen_choiceMixin memory_view.
 
 Definition update_memory_view_address (view : memory_view) (addr : address)
     (content : cell) : memory_view :=
-  fun addr' => if address_eq_dec addr addr' then content else view addr'.
+  fun addr' => if addr == addr' then content else view addr'.
 
 (** ** Specification *)
 
@@ -251,7 +246,8 @@ Lemma dram_trigger_post {A : Type} (cmd : DRAM A) (view : memory_view)
   s' = (update_dram_view view cmd x, lock) /\ dram_promise view cmd x.
 Proof.
 rewrite to_hoare_triggerE /= {1}/gen_state_update {1}/gen_promise /=.
-by rewrite /gen_state_update /gen_promise /= injK_Some injK_None=> -[-> []].
+by move=> -[-> [/(conj erefl)/provided_calleeP[-> ?]
+  /(conj erefl)/distinguished_callee ->]].
 Qed.
 
 Lemma vga_trigger_pre {A : Type} (cmd : VGA A) (view : memory_view)
@@ -268,7 +264,8 @@ Lemma vga_trigger_post {A : Type} (cmd : VGA A) (view : memory_view)
   s' = (view, lock).
 Proof.
 rewrite to_hoare_triggerE /= {1}/gen_state_update {1}/gen_promise /=.
-by rewrite /gen_state_update !injK_None=> -[].
+by move=> -[-> [/(conj erefl)/distinguished_callee ->
+  /(conj erefl)/distinguished_callee ->]].
 Qed.
 
 Lemma get_lock_pre (view : memory_view) (lock : bool) :
@@ -284,7 +281,8 @@ Lemma get_lock_post (view : memory_view) (lock reg : bool)
   reg = lock /\ s' = (view, lock).
 Proof.
 rewrite to_hoare_triggerE /= {1}/gen_state_update {1}/gen_promise /=.
-by rewrite /gen_state_update /gen_promise /= injK_Some injK_None=> -[-> [_ <-]].
+by move=> -[-> [/(conj erefl)/distinguished_callee ->
+  /(conj erefl)/provided_calleeP[-> <-]]].
 Qed.
 
 Lemma memory_controller_correct_component :
@@ -292,38 +290,30 @@ Lemma memory_controller_correct_component :
     smram_pred.
 Proof.
 move=> view_mc [view lock] [/= -> agree] A cmd _.
-case: cmd=> [[] addr | [] addr val] /=.
-- split; first exact: dram_trigger_pre.
-  move=> x s' /(dram_trigger_post (MakeDRAM (ReadFrom addr))) [-> /= ->].
+case: cmd=> [[] addr | [] addr val] /=; split;
+  try (rewrite freer_to_hoare_bindE; split; first exact: get_lock_pre;
+       move=> reg s /get_lock_post [-> ->] /=;
+       case: (in_smram addr);
+         [exact: vga_trigger_pre | exact: dram_trigger_pre]);
+  try exact: dram_trigger_pre.
+- move=> x s' /(dram_trigger_post (MakeDRAM (ReadFrom addr))) [-> /= ->].
   by split; [move=> _ /agree | split].
-- split.
-    rewrite freer_to_hoare_bindE; split; first exact: get_lock_pre.
-    move=> reg s /get_lock_post [-> ->] /=.
-    case: (in_smram addr); first exact: vga_trigger_pre.
-    exact: dram_trigger_pre.
-  rewrite freer_to_hoare_bindE=> x s'' [reg [s [/get_lock_post [-> ->] post_k]]].
+- rewrite freer_to_hoare_bindE=> x s'' [reg [s [/get_lock_post [-> ->] post_k]]].
   split; first by case.
   move: post_k => /=; case: (in_smram addr).
     by move/(vga_trigger_post (MakeVGA (ReadFrom addr)))=> ->.
   by move/(dram_trigger_post (MakeDRAM (ReadFrom addr)))=> [-> _].
-- split; first exact: dram_trigger_pre.
-  move=> x s' /(dram_trigger_post (MakeDRAM (WriteTo addr val))) [-> _].
+- move=> x s' /(dram_trigger_post (MakeDRAM (WriteTo addr val))) [-> _].
   split=> //; split=> // addr' /agree; rewrite /= /update_memory_view_address /=.
-  by case: address_eq_dec.
-split.
-  rewrite freer_to_hoare_bindE; split; first exact: get_lock_pre.
-  move=> reg s /get_lock_post [-> ->] /=.
-  case: (in_smram addr); first exact: vga_trigger_pre.
-  exact: dram_trigger_pre.
+  by case: eqP.
 rewrite freer_to_hoare_bindE=> x s'' [reg [s [/get_lock_post [-> ->] post_k]]].
 split=> //.
 move: post_k => /=; case smram_addr: (in_smram addr).
   by move/(vga_trigger_post (MakeVGA (WriteTo addr val)))=> ->.
 move/(dram_trigger_post (MakeDRAM (WriteTo addr val)))=> [-> _].
 split=> // addr' smram_addr'; rewrite /= /update_memory_view_address /=.
-case: (address_eq_dec addr addr')=> [same_addr | diff_addr] /=.
-  by move: smram_addr; rewrite (in_smram_morphism _ _ same_addr) smram_addr'.
-exact: agree.
+case: eqP=> [same_addr | _] /=; last exact: agree.
+by move: smram_addr'; rewrite -same_addr smram_addr.
 Qed.
 
 Theorem memory_controller_correct (view : memory_view) (sem : semantics Fx)
