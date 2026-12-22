@@ -4,21 +4,10 @@
 
 (* Copyright (C) 2018–2020 ANSSI *)
 
-(* CLAUDE: new file.  Origin: FreeSpec theories/Core/Semantics.v,
-   SemanticsFacts.v, Instrument.v and InstrumentFacts.v (lthms/FreeSpec
-   d4e2f3a).  Programs are run with [denote] into monae's state monad instead
-   of ExtLib's. *)
-
 From HB Require Import structures.
 From mathcomp Require Import ssreflect ssrfun.
 From monae Require Import preamble hierarchy monad_model monad_transformer.
-From FreerDPS Require Import init effect freer contract hoare.
-
-(* CLAUDE: [semantics] quantifies over result types, so it lives one universe
-   above them.  Universe polymorphism lets [semprod] (indexed by [eplus]) and
-   [run_freer] (which keeps a semantics as the state of a monad) pick
-   different universe instances. *)
-Local Set Universe Polymorphism.
+From FreerDPS Require Import init effect freer contract hoare component.
 
 (** In FreeSpec, there is no particular semantics attached to the primitives
     of an effect.  Once an effect has been defined, we can provide one (or
@@ -57,8 +46,6 @@ Lemma run_effectE {F : effect} {A : UU0} (sem : semantics F) (cmd : F A) :
   run_effect sem cmd = (eval_effect sem cmd, exec_effect sem cmd).
 Proof. by rewrite /eval_effect /exec_effect; case: run_effect. Qed.
 
-(** The simplest semantics is the one of [eempty], the empty effect. *)
-
 Definition eempty_semantics : semantics eempty :=
   mk_semantics (fun (A : UU0) (cmd : eempty A) =>
     match cmd return A * semantics eempty with end).
@@ -88,20 +75,10 @@ Infix "*" := semprod : semantics_scope.
 
 (** * Interpreting Impure Computations *)
 
-(** A semantics turns each primitive into a step of any state monad whose
-    state is the semantics itself.  [run_freer] interprets a program [p]
-    with a semantics [sem] in monae's model of the state monad, and returns
-    both the result of [p] and the semantics to use afterwards.
-    [eval_freer] only keeps the result, and [exec_freer] only keeps the next
-    semantics. *)
-
-(* CLAUDE: the handlers are written with [get] and [put] from monae's
-   [isMonadState] mixin, so that [with_semantics] reuses [effect_to_state]
-   in [stateT]; only the runs pick the model [StateMonad.acto]. *)
 Definition effect_to_state {F : effect} {M : stateMonad (semantics F)} :
     F ~~> M :=
   fun A cmd => get >>= fun sem : semantics F =>
-    let: (x, next) := run_effect sem cmd in put next >> (Ret x : M A).
+    put (exec_effect sem cmd) >> (Ret (eval_effect sem cmd) : M A).
 
 Section run_freer.
 Context {F : effect} {M : freerMonad F}.
@@ -133,17 +110,13 @@ Qed.
 Lemma run_freer_trigger {A : UU0} (sem : semantics F) (cmd : F A) :
   run_freer sem (freer.trigger A cmd : M A) = run_effect sem cmd.
 Proof.
-rewrite /run_freer denote_trigger /effect_to_state state_bindE up_compE /=.
-by case: (run_effect sem cmd).
+by rewrite /run_freer denote_trigger /effect_to_state state_bindE up_compE /=
+  run_effectE.
 Qed.
 
 End run_freer.
 
 (** * In-place Primitives Handling *)
-
-(** [with_semantics] locally provides the effect [G] within a program,
-    handling its primitives with [sem]; the other primitives are kept.  The
-    locally provided effect is the right operand of [eplus], see effect.v. *)
 
 Section with_semantics.
 Context {Fx G : effect} {M : freerMonad (eplus Fx G)} {N : freerMonad Fx}.
@@ -206,8 +179,6 @@ End compliant_semantics_facts.
 Arguments compliant_semantics_promise {Fx F _ S c s sem A cmd} req comp.
 Arguments compliant_semantics_next {Fx F _ S c s sem A cmd} req comp.
 
-(** Any semantics complies with [no_contract]. *)
-
 Lemma no_contract_compliant_semantics {Fx F : effect} `{F -<? Fx}
     (u : unit) (sem : semantics Fx) :
   compliant_semantics (no_contract F) u sem.
@@ -229,19 +200,14 @@ constructor=> A cmd _.
 - by case: A / cmd=> [|s']; apply: store_compliant.
 Qed.
 
-(** * Instrumented Runs *)
-
-(** An instrumented run interprets a program with a semantics while
-    updating the witness of a contract after each primitive. *)
-
 Section instrument.
 Context {Fx F : effect} `{F -<? Fx} {S : Type} (c : contract F S).
 
 Definition instrument_effect {N : stateMonad (S * semantics Fx)} :
     Fx ~~> N :=
   fun A cmd => get >>= fun '(s, sem) =>
-    let: (x, next) := run_effect sem cmd in
-    put (gen_state_update c s cmd x, next) >> (Ret x : N A).
+    put (gen_state_update c s cmd (eval_effect sem cmd), exec_effect sem cmd)
+      >> (Ret (eval_effect sem cmd) : N A).
 
 Definition run_instrument {M : freerMonad Fx} {A : UU0} (s : S)
     (sem : semantics Fx) (p : M A) : A * (S * semantics Fx) :=
@@ -249,8 +215,6 @@ Definition run_instrument {M : freerMonad Fx} {A : UU0} (s : S)
 
 Section runs.
 Context {M : freerMonad Fx}.
-
-(** The instrumentation does not change the result nor the semantics. *)
 
 Lemma run_instrumentE {A : UU0} (s : S) (sem : semantics Fx) (p : M A) :
   ((run_instrument s sem p).1, (run_instrument s sem p).2.2) =
@@ -261,16 +225,10 @@ elim/denote_ind2: _ => [B x | B C mf mi kf ki IHm IHk | B cmd] s sem.
 - by [].
 - rewrite !state_bindE !up_compE /= -(IHm s sem).
   by case: (mi (s, sem))=> x [s' sem'] /=; exact: IHk.
-- rewrite /instrument_effect /effect_to_state !state_bindE !up_compE /=.
-  by case: run_effect.
+- by rewrite /instrument_effect /effect_to_state !state_bindE !up_compE.
 Qed.
 
-(** Running a program with a semantics which complies with [c], from a
-    witness which satisfies the precondition of the program, yields an
-    outcome allowed by the postcondition, and a semantics which still
-    complies with [c] from the updated witness. *)
-
-Let run_instrument_hoare {A : UU0} (s : S) (sem : semantics Fx) (p : M A) :
+Lemma run_instrument_hoare {A : UU0} (s : S) (sem : semantics Fx) (p : M A) :
   compliant_semantics c s sem -> pre (c |~ p) s ->
   post (c |~ p) s (run_instrument s sem p).1 (run_instrument s sem p).2.1 /\
   compliant_semantics c (run_instrument s sem p).2.1
@@ -283,23 +241,99 @@ elim/denote_ind2: _ => [B x | B C m h k1 k2 IHm IHk | B cmd] s sem comp.
   case: (IHm s sem comp pre_h); case: (m (s, sem))=> x [s' sem'] /= post_h comp'.
   have [post_k comp''] := IHk x s' sem' comp' (pre_k x s' post_h).
   by split=> //; exists x, s'.
-- rewrite /instrument_effect !state_bindE !up_compE /= run_effectE /= => req.
+- rewrite /instrument_effect !state_bindE !up_compE /= => req.
   split; first by split=> //; exact: compliant_semantics_promise.
   exact: compliant_semantics_next.
 Qed.
 
-Lemma run_instrument_post {A : UU0} (s : S) (sem : semantics Fx) (p : M A) :
-  compliant_semantics c s sem -> pre (c |~ p) s ->
-  post (c |~ p) s (run_instrument s sem p).1 (run_instrument s sem p).2.1.
-Proof. by move=> comp pre_p; case: (run_instrument_hoare s sem p comp pre_p). Qed.
-
-Lemma run_instrument_compliant {A : UU0} (s : S) (sem : semantics Fx)
-    (p : M A) :
-  compliant_semantics c s sem -> pre (c |~ p) s ->
-  compliant_semantics c (run_instrument s sem p).2.1
-    (run_instrument s sem p).2.2.
-Proof. by move=> comp pre_p; case: (run_instrument_hoare s sem p comp pre_p). Qed.
-
 End runs.
 
 End instrument.
+
+(** * Semantics Derivation *)
+
+(** Given a semantics for [Fout], we derive from a component
+    [c : component Fin Fout] an operational semantics for [Fin]: each
+    primitive of [Fin] is interpreted by running its implementation in [c].
+    [derive_semantics] composes components vertically, and [semprod]
+    composes semantics horizontally. *)
+
+CoFixpoint derive_semantics {Fin Fout : effect} {M : freerMonad Fout}
+    (c : component (M := M) Fin Fout) (sem : semantics Fout) :
+    semantics Fin :=
+  mk_semantics (fun A cmd =>
+    (eval_freer sem (c A cmd), derive_semantics c (exec_freer sem (c A cmd)))).
+
+Section derive_semantics_facts.
+Context {Fin Fout : effect} {M : freerMonad Fout}
+  (c : component (M := M) Fin Fout) (sem : semantics Fout).
+
+Lemma eval_derive_semantics {A : UU0} (cmd : Fin A) :
+  eval_effect (derive_semantics c sem) cmd = eval_freer sem (c A cmd).
+Proof. by []. Qed.
+
+Lemma exec_derive_semantics {A : UU0} (cmd : Fin A) :
+  exec_effect (derive_semantics c sem) cmd =
+  derive_semantics c (exec_freer sem (c A cmd)).
+Proof. by []. Qed.
+
+End derive_semantics_facts.
+
+Definition bootstrap {Fin : effect} {M : freerMonad eempty}
+    (c : component (M := M) Fin eempty) : semantics Fin :=
+  derive_semantics c eempty_semantics.
+
+(** * In-place Primitives Handling *)
+
+(** [with_component] locally provides the effect [G] within a program, its
+    primitives being handled by the component [c].  [init] runs before the
+    program and [final] after it. *)
+
+Section with_component.
+Context {Fx G : effect} {M : freerMonad (eplus Fx G)} {N : freerMonad Fx}.
+
+Definition with_component_handler (c : component (M := N) G Fx) :
+    eplus Fx G ~~> N :=
+  fun A cmd =>
+    match cmd with
+    | in_left cmd => freer.trigger A cmd
+    | in_right cmd => c A cmd
+    end.
+
+Definition with_component {A : UU0} (init : N unit)
+    (c : component (M := N) G Fx) (final : N unit) (p : M A) : N A :=
+  init >> (denote _ (with_component_handler c) A p >>= fun res =>
+    final >> Ret res).
+
+End with_component.
+
+(** If [compo] is correct with respect to [cin] and [cout], with [rel_inv]
+    relating their witnesses, then the semantics derived from [compo] and a
+    semantics complying with [cout] complies with [cin]. *)
+
+Lemma correct_component_derives_compliant_semantics {Fx Fin Fout : effect}
+    `{Fout -<? Fx} {M : freerMonad Fx} {Sin Sout : Type}
+    (compo : component (M := M) Fin Fx)
+    (cin : contract Fin Sin) (cout : contract Fout Sout)
+    (rel_inv : Sin -> Sout -> Prop)
+    (correct : correct_component compo cin cout rel_inv)
+    (sin : Sin) (sout : Sout) (init : rel_inv sin sout)
+    (sem : semantics Fx) (comp : compliant_semantics cout sout sem) :
+  compliant_semantics cin sin (derive_semantics compo sem).
+Proof.
+move: sin sout sem init comp.
+cofix derives_compliant=> sin sout sem init comp.
+constructor=> A cmd req; last first.
+  apply: (derives_compliant _ (run_instrument cout sout sem (compo A cmd)).2.1).
+    have [pre_c post_c] := correct sin sout init A cmd req.
+    have [_ inv_next] :=
+      post_c _ _ (run_instrument_hoare cout sout sem _ comp pre_c).1.
+    by rewrite eval_derive_semantics /eval_freer -(run_instrumentE cout sout).
+  have [pre_c _] := correct sin sout init A cmd req.
+  rewrite /exec_freer -(run_instrumentE cout sout).
+  exact: (run_instrument_hoare cout sout sem _ comp pre_c).2.
+have [pre_c post_c] := correct sin sout init A cmd req.
+have [promise_x _] :=
+  post_c _ _ (run_instrument_hoare cout sout sem _ comp pre_c).1.
+by rewrite eval_derive_semantics /eval_freer -(run_instrumentE cout sout).
+Qed.
