@@ -136,10 +136,32 @@ End with_semantics.
 
 (** [with_store] locally provides a mutable variable. *)
 
-Definition with_store {Fx : effect} {S : Type}
+Definition with_store {Fx : effect} {S : UU0}
     {M : freerMonad (eplus Fx (STORE S))} {N : freerMonad Fx} {A : UU0}
     (s : S) (p : M A) : N A :=
   with_semantics (store s) p.
+
+(** [with_component] locally provides the effect [G] within a program, its
+    primitives being handled by the component [c].  [init] runs before the
+    program and [final] after it. *)
+
+Section with_component.
+Context {Fx G : effect} {M : freerMonad (eplus Fx G)} {N : freerMonad Fx}.
+
+Definition with_component_handler (c : component (M := N) G Fx) :
+    eplus Fx G ~~> N :=
+  fun A cmd =>
+    match cmd with
+    | in_left cmd => freer.trigger A cmd
+    | in_right cmd => c A cmd
+    end.
+
+Definition with_component {A : UU0} (init : N unit)
+    (c : component (M := N) G Fx) (final : N unit) (p : M A) : N A :=
+  init >> (denote _ (with_component_handler c) A p >>= fun res =>
+    final >> Ret res).
+
+End with_component.
 
 (** * Semantics Compliance *)
 
@@ -282,30 +304,6 @@ End derive_semantics_facts.
 Definition bootstrap {Fin : effect} {M : freerMonad eempty}
     (c : component (M := M) Fin eempty) : semantics Fin :=
   derive_semantics c eempty_semantics.
-
-(** * In-place Primitives Handling *)
-
-(** [with_component] locally provides the effect [G] within a program, its
-    primitives being handled by the component [c].  [init] runs before the
-    program and [final] after it. *)
-
-Section with_component.
-Context {Fx G : effect} {M : freerMonad (eplus Fx G)} {N : freerMonad Fx}.
-
-Definition with_component_handler (c : component (M := N) G Fx) :
-    eplus Fx G ~~> N :=
-  fun A cmd =>
-    match cmd with
-    | in_left cmd => freer.trigger A cmd
-    | in_right cmd => c A cmd
-    end.
-
-Definition with_component {A : UU0} (init : N unit)
-    (c : component (M := N) G Fx) (final : N unit) (p : M A) : N A :=
-  init >> (denote _ (with_component_handler c) A p >>= fun res =>
-    final >> Ret res).
-
-End with_component.
 
 (** If [compo] is correct with respect to [cin] and [cout], with [rel_inv]
     relating their witnesses, then the semantics derived from [compo] and a
