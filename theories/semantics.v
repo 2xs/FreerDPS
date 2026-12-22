@@ -7,11 +7,10 @@
 (* CLAUDE: new file.  Origin: FreeSpec theories/Core/Semantics.v,
    SemanticsFacts.v, Instrument.v and InstrumentFacts.v (lthms/FreeSpec
    d4e2f3a).  Programs are run with [denote] into monae's state monad instead
-   of ExtLib's; contract witnesses are distributions, as in contract.v. *)
+   of ExtLib's. *)
 
 From HB Require Import structures.
-From mathcomp Require Import ssreflect ssrfun choice reals.
-From infotheo Require Import fsdist.
+From mathcomp Require Import ssreflect ssrfun.
 From monae Require Import preamble hierarchy monad_model monad_transformer.
 From FreerDPS Require Import init effect freer contract hoare.
 
@@ -171,51 +170,49 @@ Definition with_store {Fx : effect} {S : Type}
 
 (** * Semantics Compliance *)
 
-(** A semantics [sem] complies with a contract [c] from the witness [d] if it
+(** A semantics [sem] complies with a contract [c] from the witness [s] if it
     computes results which satisfy the promise of [c] for the primitives
     which satisfy the requirement of [c], and if the semantics it produces
     complies with [c] from the updated witness. *)
 
-CoInductive compliant_semantics {R : realType} {Fx F : effect} `{F -<? Fx}
-    {S : choiceType} (c : contract R F S) :
-    R.-dist S -> semantics Fx -> Prop :=
-| compliant_semantics_rec (d : R.-dist S) (sem : semantics Fx)
+CoInductive compliant_semantics {Fx F : effect} `{F -<? Fx} {S : Type}
+    (c : contract F S) : S -> semantics Fx -> Prop :=
+| compliant_semantics_rec (s : S) (sem : semantics Fx)
     (callee : forall (A : Type) (cmd : Fx A),
-      gen_requirement c d cmd -> gen_promise c d cmd (eval_effect sem cmd))
+      gen_requirement c s cmd -> gen_promise c s cmd (eval_effect sem cmd))
     (next : forall (A : Type) (cmd : Fx A),
-      gen_requirement c d cmd ->
-      compliant_semantics c (gen_state_update c d cmd (eval_effect sem cmd))
+      gen_requirement c s cmd ->
+      compliant_semantics c (gen_state_update c s cmd (eval_effect sem cmd))
         (exec_effect sem cmd)) :
-  compliant_semantics c d sem.
+  compliant_semantics c s sem.
 
 Section compliant_semantics_facts.
-Context {R : realType} {Fx F : effect} `{F -<? Fx} {S : choiceType}
-  (c : contract R F S).
+Context {Fx F : effect} `{F -<? Fx} {S : Type} (c : contract F S).
 
-Lemma compliant_semantics_promise (d : R.-dist S) (sem : semantics Fx)
-    {A : UU0} (cmd : Fx A) (req : gen_requirement c d cmd) :
-  compliant_semantics c d sem -> gen_promise c d cmd (eval_effect sem cmd).
-Proof. by move=> comp; case: d sem / comp req => d sem callee _ /callee. Qed.
+Lemma compliant_semantics_promise (s : S) (sem : semantics Fx)
+    {A : UU0} (cmd : Fx A) (req : gen_requirement c s cmd) :
+  compliant_semantics c s sem -> gen_promise c s cmd (eval_effect sem cmd).
+Proof. by move=> comp; case: s sem / comp req => s sem callee _ /callee. Qed.
 
-Lemma compliant_semantics_next (d : R.-dist S) (sem : semantics Fx)
-    {A : UU0} (cmd : Fx A) (req : gen_requirement c d cmd) :
-  compliant_semantics c d sem ->
-  compliant_semantics c (gen_state_update c d cmd (eval_effect sem cmd))
+Lemma compliant_semantics_next (s : S) (sem : semantics Fx)
+    {A : UU0} (cmd : Fx A) (req : gen_requirement c s cmd) :
+  compliant_semantics c s sem ->
+  compliant_semantics c (gen_state_update c s cmd (eval_effect sem cmd))
     (exec_effect sem cmd).
-Proof. by move=> comp; case: d sem / comp req => d sem _ next /next. Qed.
+Proof. by move=> comp; case: s sem / comp req => s sem _ next /next. Qed.
 
 End compliant_semantics_facts.
 
-Arguments compliant_semantics_promise {R Fx F _ S c d sem A cmd} req comp.
-Arguments compliant_semantics_next {R Fx F _ S c d sem A cmd} req comp.
+Arguments compliant_semantics_promise {Fx F _ S c s sem A cmd} req comp.
+Arguments compliant_semantics_next {Fx F _ S c s sem A cmd} req comp.
 
 (** Any semantics complies with [no_contract]. *)
 
-Lemma no_contract_compliant_semantics {R : realType} {Fx F : effect}
-    `{F -<? Fx} (d : R.-dist unit) (sem : semantics Fx) :
-  compliant_semantics (no_contract R F) d sem.
+Lemma no_contract_compliant_semantics {Fx F : effect} `{F -<? Fx}
+    (u : unit) (sem : semantics Fx) :
+  compliant_semantics (no_contract F) u sem.
 Proof.
-move: d sem; cofix no_contract_compliant=> d sem.
+move: u sem; cofix no_contract_compliant=> u sem.
 constructor=> A cmd _.
   by rewrite /gen_promise; case: prj.
 exact: no_contract_compliant.
@@ -223,17 +220,13 @@ Qed.
 
 (** Semantics obtained from the [store] function comply with [store_specs]. *)
 
-Lemma store_complies_to_store_specs {R : realType} {S : choiceType} (s : S) :
-  compliant_semantics (store_specs R S) (fsdist1 s) (store s).
+Lemma store_complies_to_store_specs {S : UU0} (s : S) :
+  compliant_semantics (store_specs S) s (store s).
 Proof.
-have store_compliant : forall (d : R.-dist S) (s : S), d = fsdist1 s ->
-    compliant_semantics (store_specs R S) d (store s).
-- cofix store_compliant=> d {}s ->.
-  constructor=> A cmd _.
-  + by exists s; split=> //; case: cmd.
-  + by case: A / cmd=> [|s']; apply: store_compliant;
-    rewrite /gen_state_update /= !fsdist1bind.
-- exact: store_compliant.
+move: s; cofix store_compliant=> s.
+constructor=> A cmd _.
+- by case: cmd.
+- by case: A / cmd=> [|s']; apply: store_compliant.
 Qed.
 
 (** * Instrumented Runs *)
@@ -242,76 +235,71 @@ Qed.
     updating the witness of a contract after each primitive. *)
 
 Section instrument.
-Context {R : realType} {Fx F : effect} `{F -<? Fx} {S : choiceType}
-  (c : contract R F S).
+Context {Fx F : effect} `{F -<? Fx} {S : Type} (c : contract F S).
 
-Definition instrument_effect {N : stateMonad (R.-dist S * semantics Fx)} :
+Definition instrument_effect {N : stateMonad (S * semantics Fx)} :
     Fx ~~> N :=
-  fun A cmd => get >>= fun '(d, sem) =>
+  fun A cmd => get >>= fun '(s, sem) =>
     let: (x, next) := run_effect sem cmd in
-    put (gen_state_update c d cmd x, next) >> (Ret x : N A).
+    put (gen_state_update c s cmd x, next) >> (Ret x : N A).
 
-Definition run_instrument {M : freerMonad Fx} {A : UU0} (d : R.-dist S)
-    (sem : semantics Fx) (p : M A) : A * (R.-dist S * semantics Fx) :=
-  denote (StateMonad.acto _) instrument_effect A p (d, sem).
+Definition run_instrument {M : freerMonad Fx} {A : UU0} (s : S)
+    (sem : semantics Fx) (p : M A) : A * (S * semantics Fx) :=
+  denote (StateMonad.acto _) instrument_effect A p (s, sem).
 
-Section inductive_runs.
-Context {M : inductiveFreerMonad Fx}.
-
-Lemma run_instrument_trigger_bind {A B : UU0} (d : R.-dist S)
-    (sem : semantics Fx) (cmd : Fx A) (k : A -> M B) :
-  run_instrument d sem (freer.trigger A cmd >>= k) =
-  run_instrument (gen_state_update c d cmd (eval_effect sem cmd))
-    (exec_effect sem cmd) (k (eval_effect sem cmd)).
-Proof.
-rewrite /run_instrument denote_bind denote_trigger state_bindE up_compE /=.
-by rewrite /instrument_effect state_bindE up_compE /= run_effectE.
-Qed.
+Section runs.
+Context {M : freerMonad Fx}.
 
 (** The instrumentation does not change the result nor the semantics. *)
 
-Lemma run_instrumentE {A : UU0} (d : R.-dist S) (sem : semantics Fx)
-    (p : M A) :
-  ((run_instrument d sem p).1, (run_instrument d sem p).2.2) =
+Lemma run_instrumentE {A : UU0} (s : S) (sem : semantics Fx) (p : M A) :
+  ((run_instrument s sem p).1, (run_instrument s sem p).2.2) =
   run_freer sem p.
 Proof.
-move: A p d sem; apply: f_ind=> [A x | A B cmd k IHk] d sem.
-  by rewrite /run_instrument denote_ret run_freer_ret.
-rewrite run_instrument_trigger_bind IHk run_freer_bind run_freer_trigger.
-by rewrite run_effectE.
+rewrite /run_instrument /run_freer; move: s sem.
+elim/denote_ind2: _ => [B x | B C mf mi kf ki IHm IHk | B cmd] s sem.
+- by [].
+- rewrite !state_bindE !up_compE /= -(IHm s sem).
+  by case: (mi (s, sem))=> x [s' sem'] /=; exact: IHk.
+- rewrite /instrument_effect /effect_to_state !state_bindE !up_compE /=.
+  by case: run_effect.
 Qed.
 
-Lemma run_instrument_post {A : UU0} (d : R.-dist S) (sem : semantics Fx)
+(** Running a program with a semantics which complies with [c], from a
+    witness which satisfies the precondition of the program, yields an
+    outcome allowed by the postcondition, and a semantics which still
+    complies with [c] from the updated witness. *)
+
+Let run_instrument_hoare {A : UU0} (s : S) (sem : semantics Fx) (p : M A) :
+  compliant_semantics c s sem -> pre (c |~ p) s ->
+  post (c |~ p) s (run_instrument s sem p).1 (run_instrument s sem p).2.1 /\
+  compliant_semantics c (run_instrument s sem p).2.1
+    (run_instrument s sem p).2.2.
+Proof.
+rewrite /run_instrument /freer_to_hoare; move: s sem.
+elim/denote_ind2: _ => [B x | B C m h k1 k2 IHm IHk | B cmd] s sem comp.
+- by [].
+- rewrite state_bindE up_compE /= => -[pre_h pre_k].
+  case: (IHm s sem comp pre_h); case: (m (s, sem))=> x [s' sem'] /= post_h comp'.
+  have [post_k comp''] := IHk x s' sem' comp' (pre_k x s' post_h).
+  by split=> //; exists x, s'.
+- rewrite /instrument_effect !state_bindE !up_compE /= run_effectE /= => req.
+  split; first by split=> //; exact: compliant_semantics_promise.
+  exact: compliant_semantics_next.
+Qed.
+
+Lemma run_instrument_post {A : UU0} (s : S) (sem : semantics Fx) (p : M A) :
+  compliant_semantics c s sem -> pre (c |~ p) s ->
+  post (c |~ p) s (run_instrument s sem p).1 (run_instrument s sem p).2.1.
+Proof. by move=> comp pre_p; case: (run_instrument_hoare s sem p comp pre_p). Qed.
+
+Lemma run_instrument_compliant {A : UU0} (s : S) (sem : semantics Fx)
     (p : M A) :
-  compliant_semantics c d sem -> pre (c |~ p) d ->
-  post (c |~ p) d (run_instrument d sem p).1 (run_instrument d sem p).2.1.
-Proof.
-move: A p d sem; apply: f_ind=> [A x | A B cmd k IHk] d sem comp.
-  by rewrite pre_ret post_ret /run_instrument denote_ret.
-rewrite run_instrument_trigger_bind freer_to_hoare_bindE to_hoare_triggerE.
-move=> [req pre_k] /=.
-exists (eval_effect sem cmd), (gen_state_update c d cmd (eval_effect sem cmd)).
-have promise_x := compliant_semantics_promise req comp.
-split=> //.
-apply: IHk; first exact: compliant_semantics_next.
-exact: pre_k.
-Qed.
+  compliant_semantics c s sem -> pre (c |~ p) s ->
+  compliant_semantics c (run_instrument s sem p).2.1
+    (run_instrument s sem p).2.2.
+Proof. by move=> comp pre_p; case: (run_instrument_hoare s sem p comp pre_p). Qed.
 
-Lemma run_instrument_compliant {A : UU0} (d : R.-dist S)
-    (sem : semantics Fx) (p : M A) :
-  compliant_semantics c d sem -> pre (c |~ p) d ->
-  compliant_semantics c (run_instrument d sem p).2.1
-    (run_instrument d sem p).2.2.
-Proof.
-move: A p d sem; apply: f_ind=> [A x | A B cmd k IHk] d sem comp.
-  by rewrite /run_instrument denote_ret.
-rewrite run_instrument_trigger_bind freer_to_hoare_bindE to_hoare_triggerE.
-move=> [req pre_k].
-apply: IHk; first exact: compliant_semantics_next.
-apply: pre_k; split=> //.
-exact: compliant_semantics_promise.
-Qed.
-
-End inductive_runs.
+End runs.
 
 End instrument.

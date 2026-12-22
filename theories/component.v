@@ -5,7 +5,7 @@
 (* Copyright (C) 2018–2020 ANSSI *)
 
 From FreerDPS Require Import init effect freer contract hoare semantics.
-From mathcomp Require Import ssreflect classical_sets.
+From mathcomp Require Import ssreflect ssrfun classical_sets.
 From monae Require Import hierarchy.
 
 (** * Definition *)
@@ -142,13 +142,13 @@ End with_component.
     relating their witnesses, then the semantics derived from [compo] and a
     semantics complying with [cout] complies with [cin]. *)
 
-Lemma correct_component_derives_compliant_semantics {R : realType}
-    {Fx Fin Fout : effect} `{Fout -<? Fx} {M : inductiveFreerMonad Fx}
-    {Sin Sout : choiceType} (compo : component (M := M) Fin Fx)
-    (cin : contract R Fin Sin) (cout : contract R Fout Sout)
-    (rel_inv : R.-dist Sin -> R.-dist Sout -> Prop)
+Lemma correct_component_derives_compliant_semantics {Fx Fin Fout : effect}
+    `{Fout -<? Fx} {M : freerMonad Fx} {Sin Sout : Type}
+    (compo : component (M := M) Fin Fx)
+    (cin : contract Fin Sin) (cout : contract Fout Sout)
+    (rel_inv : Sin -> Sout -> Prop)
     (correct : correct_component compo cin cout rel_inv)
-    (sin : R.-dist Sin) (sout : R.-dist Sout) (init : rel_inv sin sout)
+    (sin : Sin) (sout : Sout) (init : rel_inv sin sout)
     (sem : semantics Fx) (comp : compliant_semantics cout sout sem) :
   compliant_semantics cin sin (derive_semantics compo sem).
 Proof.
