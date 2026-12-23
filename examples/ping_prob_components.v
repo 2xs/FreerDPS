@@ -287,7 +287,7 @@ Definition ping_psem (ns : net_state) X (cmd : Proto X) : X :=
 
 Lemma ping_psem_compliant :
   compliant (HF := flip_proto) lossy_contract ping_psem.
-Proof. by move=> ns X [[] []|[] []]. Qed.
+Proof. by move=> ns X [[] []|[] []] // _ _; split. Qed.
 
 Lemma ping_coin_compliant : flip_compliant (HF := flip_proto) lossy_contract.
 Proof. by move=> ns X [[] cmd|[] cmd] f x //= [<-] /=; split. Qed.
@@ -322,6 +322,7 @@ Lemma h_wait :
 Proof.
 rewrite (prob_of_contract_promise (f := fun ns => ohead (ns (Server, Client)))).
 - exact: injK_None.
+- by [].
 - by move=> ns r /=; rewrite /gen_promise /= /gen_promise /= => -[[]].
 - by bind_ext=> ns; rewrite /= !injK_Some.
 Qed.
@@ -342,6 +343,7 @@ Lemma h_recv :
 Proof.
 rewrite (prob_of_contract_promise (f := fun ns => ohead (ns (Client, Server)))).
 - exact: injK_None.
+- by [].
 - by move=> ns r /=; rewrite /gen_promise /= /gen_promise /= => -[[_]].
 by bind_ext=> ns; rewrite /= !injK_Some injK_None.
 Qed.

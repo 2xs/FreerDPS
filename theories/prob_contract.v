@@ -29,10 +29,13 @@ Local Open Scope monae_scope.
 (*             prob_sound == TODO                                             *)
 (******************************************************************************)
 
+(* [psem] respects the Hoare spec of every non-flip command. *)
 Definition compliant {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx}
     {S : UU0} (c : contract Fx S) (psem : S -> forall X, Fx X -> X) :=
   forall s X (cmd : Fx X), prj (F := @FlipEff R) cmd = None ->
-    promise c s cmd (psem s X cmd).
+    pre (hoare_of_contract c cmd) s ->
+    post (hoare_of_contract c cmd) s (psem s X cmd)
+      (state_update c s cmd (psem s X cmd)).
 
 Definition flip_compliant {R : realType} {Fx : effect}
     `{HF : @FlipEff R -< Fx} {S : UU0} (c : contract Fx S) :=
@@ -87,16 +90,18 @@ move/prob_of_contract_store=> ->; rewrite /store_op; bind_ext=> s.
 by case: (psem c s cmd).
 Qed.
 
-(* A non-flip command whose promise fixes its result to [f s]. *)
+(* A non-flip command, always allowed, whose promise fixes its result to
+   [f s]. *)
 Lemma prob_of_contract_promise X (cmd : Fx X) (f : S -> X) :
   prj (F := @FlipEff R) cmd = None ->
+  (forall s, requirement c s cmd) ->
   (forall s r, promise c s cmd r -> r = f s) ->
   prob_of_contract cmd =
   get >>= fun s => put (state_update c s cmd (f s)) >> Ret (f s).
 Proof.
-move=> flip0 promise_f; rewrite prob_of_contract_store // /store_op.
+move=> flip0 req promise_f; rewrite prob_of_contract_store // /store_op.
 bind_ext=> s.
-by have -> := promise_f s _ (psem_compliant c s cmd flip0).
+by case: (psem_compliant c s cmd flip0 (req s))=> _ /promise_f ->.
 Qed.
 
 End prob_of_contract.
@@ -228,7 +233,6 @@ End prob_correct_component.
 Section prob_sound.
 Context {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx} {S : UU0}.
 Context {M : freerMonad Fx} {N : probDrStateMonad R S}.
-Variable c : prob_contract R Fx S.
 Import Num.Theory.
 Local Open Scope ring_scope.
 
@@ -239,8 +243,16 @@ Local Definition test (A : UU0) (Q : A -> S -> Prop) (a : A) :
 Local Definition pass (A : UU0) (a : A) : N (A * bool)%type :=
   get >>= fun=> Ret (a, true).
 
-Local Definition always (A : UU0) (s : S) (m : N A) (Q : A -> S -> Prop) :=
+(* Started in [s], [m] satisfies [Q] with probability 1. *)
+Definition always (A : UU0) (s : S) (m : N A) (Q : A -> S -> Prop) :=
   put s >> (m >>= test Q) = put s >> (m >>= @pass A).
+
+(* [h] respects [c]: every allowed command returns, with probability 1, a
+   result and a state allowed by the Hoare spec of the command.  This is the
+   prob counterpart of FreeSpec's [compliant_semantics]. *)
+Definition prob_compliant (c : contract Fx S) (h : Fx ~~> N) :=
+  forall s X (cmd : Fx X), pre (hoare_of_contract c cmd) s ->
+    always s (h X cmd) (post (hoare_of_contract c cmd) s).
 
 Let always_ret (A : UU0) s (a : A) (Q : A -> S -> Prop) :
   Q a s -> always s (Ret a) Q.
@@ -297,6 +309,34 @@ rewrite /always !choice_bindDl !choice_bindDr.
 by congr (_ <| _ |> _); [exact: m1Q | exact: m2Q].
 Qed.
 
+(* Hoare -> prob, for any compliant prob semantics [h]. *)
+Section prob_sound_handler.
+Variables (c : contract Fx S) (h : Fx ~~> N).
+Hypothesis h_ok : prob_compliant c h.
+
+Let always_post (A : UU0) (p : M A) s :
+  pre (c |~ p) s -> always s (denote N h A p) (post (c |~ p) s).
+Proof.
+move: s; rewrite /freer_to_hoare.
+elim/denote_ind2: _.
+- by move=> B x s _; apply: always_ret.
+- move=> B C h1 h2 k1 k2 IHh IHk s [pre1 pre2].
+  apply: always_bind (IHh s pre1) _ => b s1 h_post.
+  apply: always_wk (IHk b s1 (pre2 b s1 h_post)) => x s2 k_post.
+  by exists b, s1.
+- by move=> X cmd s; exact: h_ok.
+Qed.
+
+(* What the Hoare post implies holds with probability 1 on the prob side. *)
+Theorem prob_sound_handler (A : UU0) (p : M A) s (Q : A -> S -> Prop) :
+  pre (c |~ p) s -> (forall a s', post (c |~ p) s a s' -> Q a s') ->
+  always s (denote N h A p) Q.
+Proof. by move=> pre_p post_Q; exact: always_wk post_Q (always_post pre_p). Qed.
+
+End prob_sound_handler.
+
+Variable c : prob_contract R Fx S.
+
 Let put_store_op (A B : UU0) (cmd : Fx A) s (f : A -> N B) :
   put s >> (store_op c cmd >>= f) =
   put (state_update c s cmd (psem c s cmd)) >> (Ret (psem c s cmd) >>= f).
@@ -304,36 +344,180 @@ Proof.
 by rewrite /store_op bindA -bindA putgetput bindA bindretf -bindA putput.
 Qed.
 
-Let handler_sound (A : UU0) (cmd : Fx A) s :
-  always s (prob_of_contract c cmd : N A) (post (hoare_of_contract c cmd) s).
+Lemma prob_of_contract_compliant : prob_compliant c (prob_of_contract c).
 Proof.
+move=> s A cmd req.
 case prj_cmd : (HF.(may_prov).(prj) cmd)=> [f|]; last first.
   rewrite prob_of_contract_store // /always !put_store_op.
-  by apply: always_ret; split=> //; exact: psem_compliant.
+  by apply: always_ret; exact: psem_compliant.
 have branch x : @flip_promise R S s A f x ->
     post (hoare_of_contract c cmd) s x s.
   by move=> /(coin_compliant c prj_cmd) [x_ok x_upd]; split.
 rewrite /prob_of_contract prj_cmd.
-case: f cmd prj_cmd branch=> q cmd _ branch; rewrite /bcoin.
+case: f cmd prj_cmd req branch=> q cmd _ _ branch; rewrite /bcoin.
 by apply: always_choice=> q_neq; apply: always_ret; apply: branch=> /=;
   rewrite implybT (negbTE q_neq).
 Qed.
 
-Let always_post (A : UU0) (p : M A) s :
-  always s (c !~ p : N A) (post (c |~ p) s).
+Theorem prob_sound (A : UU0) (p : M A) s (Q : A -> S -> Prop) :
+  pre (c |~ p) s -> (forall a s', post (c |~ p) s a s' -> Q a s') ->
+  always s (c !~ p : N A) Q.
+Proof. exact/prob_sound_handler/prob_of_contract_compliant. Qed.
+
+(* A component verified both ways: from a state [s0] related to [sin], its
+   event has probability [pr cmd], and with probability 1 the promise of
+   [cin] holds and the states stay related. *)
+Theorem component_works (Fin : effect) (Sin : UU0)
+    (compo : component (M := M) Fin Fx) (cin : contract Fin Sin)
+    (rel : Sin -> S -> Prop) (s0 : S)
+    (event : forall T, Fin T -> pred T) (pr : forall T, Fin T -> {prob R}) :
+  correct_component compo cin c rel ->
+  prob_correct_component (N := N) compo c s0 event pr ->
+  forall sin T (cmd : Fin T), rel sin s0 -> requirement cin sin cmd ->
+  put s0 >> ((c !~ compo T cmd : N T) >>= fun t => get >>= fun s' =>
+    Ret (event T cmd t,
+      `[< promise cin sin cmd t /\ rel (state_update cin sin cmd t) s' >])) =
+  put s0 >> (bcoin (pr T cmd) >>= fun b => Ret (b, true)).
 Proof.
-move: s; rewrite /freer_to_prob /freer_to_hoare.
-elim/denote_ind2: _.
-- by move=> B x s; apply: always_ret.
-- move=> B C h1 h2 k1 k2 IHh IHk s.
-  apply: always_bind (IHh s) _ => b s1 h_post.
-  by apply: always_wk (IHk b s1) => x s2 k_post; exists b, s1.
-- exact: handler_sound.
+move=> hoare_ok prob_ok sin T cmd rel0 req.
+have [pre_ok post_ok] := hoare_ok sin s0 rel0 T cmd req.
+have mQ : always s0 (c !~ compo T cmd : N T) (fun t s' =>
+    promise cin sin cmd t /\ rel (state_update cin sin cmd t) s').
+  by apply: prob_sound pre_ok _ => t s'; exact: post_ok.
+rewrite (always_tag (fun t _ b => Ret (event T cmd t, b)) mQ).
+have getK (X : UU0) (m : N X) : get >>= (fun=> m) = m.
+  rewrite -{1}(@get_put_bind S N X m) (@getget S N _ (fun _ s' => put s' >> m)).
+  exact: get_put_bind.
+under [LHS]eq_bind do under eq_bind do rewrite getK.
+transitivity ((put s0 >> ((c !~ compo T cmd : N T) >>= fun t =>
+    Ret (event T cmd t))) >>= fun b => Ret (b, true)).
+  rewrite bindA; bind_ext=> _; rewrite bindA; bind_ext=> t.
+  by rewrite bindretf.
+by rewrite prob_ok bindA.
 Qed.
 
-(* What the Hoare post implies holds with probability 1 on the prob side. *)
-Theorem prob_sound (A : UU0) (p : M A) s (Q : A -> S -> Prop) :
-  (forall a s', post (c |~ p) s a s' -> Q a s') -> always s (c !~ p : N A) Q.
-Proof. by move=> post_Q; exact: always_wk post_Q (always_post p s). Qed.
+(* Prob -> Hoare.
+
+   [always] is an equation between programs, and the laws alone cannot give
+   a fact back from such an equation: in the one-point model, where all
+   programs are equal, [always] holds even for [False].  As monae does in
+   [applications/example_spark.v], the converse takes two hypotheses on [N]:
+   - [injective_return], the one of [example_spark.v];
+   - [choice_converse], the prob counterpart of [idempotent_converse] there:
+     if a mixture with weight [q != 0] only returns pairs tagged [true], so
+     does its first branch.  In convex-space terms, the programs [t] with
+     [tagged_true t] form a face.
+
+   Reading: S.-C. Mu, "Equational Reasoning for Non-deterministic Monad: A
+   Case study of Spark Aggregation", TR-IIS-19-002 (the hypotheses of
+   [example_spark.v]).  Not in Zotero yet. *)
+
+(* [t] only returns pairs tagged [true]. *)
+Definition tagged_true (A : UU0) (t : N (A * bool)%type) :=
+  t >>= (fun x => Ret (x.1, true)) = t.
+
+(* [c] is exact: off flips, the promise allows at most one result; on a
+   flip, it only allows results the coin can produce.  [prob_complete] needs
+   it; a contract using it proves it. *)
+Definition exact_contract :=
+  (forall s X (cmd : Fx X) (x y : X), prj (F := @FlipEff R) cmd = None ->
+     pre (hoare_of_contract c cmd) s ->
+     promise c s cmd x -> promise c s cmd y -> x = y) /\
+  (forall s X (cmd : Fx X) (f : @FlipEff R X) (x : X),
+     prj (F := @FlipEff R) cmd = Some f -> promise c s cmd x ->
+     @flip_promise R S s X f x).
+
+Section prob_complete.
+Hypothesis injective_return : forall (C : UU0) (x1 x2 : C),
+  Ret x1 = Ret x2 :> N C -> x1 = x2.
+Hypothesis choice_converse : forall (A : UU0) q (t1 t2 : N (A * bool)%type),
+  q != 0%:i01 -> tagged_true (t1 <| q |> t2) -> tagged_true t1.
+Hypothesis ex : exact_contract.
+
+Let put_ret_inj (C : UU0) s (x y : C) :
+  put s >> Ret x = put s >> Ret y :> N C -> x = y.
+Proof.
+move=> E; apply: injective_return.
+have key z s' : put s' >> Ret z =
+    (put s >> Ret z) >>= (fun w => put s' >> Ret w) :> N C.
+  by rewrite bindA bindretf -bindA putput.
+have back z : Ret z = get >>= (fun s' => put s' >> Ret z) :> N C.
+  by rewrite -bindA getput bindskipf.
+rewrite (back x) (back y); bind_ext=> s'.
+by rewrite (key x s') (key y s') E.
+Qed.
+
+Let always_retP (A : UU0) s (a : A) (Q : A -> S -> Prop) :
+  always s (Ret a) Q -> Q a s.
+Proof.
+rewrite /always !bindretf /test /pass -!bindA !putgetput.
+by move=> H; move: (put_ret_inj H)=> -[] /asboolP.
+Qed.
+
+Let pass_mark (A : UU0) s (m : N A) Q :
+  put s >> (m >>= @pass A) =
+  (put s >> (m >>= test Q)) >>= fun x => Ret (x.1, true).
+Proof.
+rewrite bindA; bind_ext=> _; rewrite bindA; bind_ext=> a.
+by rewrite /test /pass bindA; bind_ext=> s'; rewrite bindretf.
+Qed.
+
+Let always_tagged (A : UU0) s (m : N A) Q :
+  always s m Q <-> tagged_true (put s >> (m >>= test Q)).
+Proof. by rewrite /always /tagged_true (@pass_mark _ s m Q); split=> /esym. Qed.
+
+Let always_choiceL (A : UU0) s q (m1 m2 : N A) Q : q != 0%:i01 ->
+  always s (m1 <| q |> m2) Q -> always s m1 Q.
+Proof.
+move=> q0 /always_tagged; rewrite choice_bindDl choice_bindDr.
+by move=> /(@choice_converse _ _ _ _ q0) m1Q; exact/always_tagged.
+Qed.
+
+Let always_choiceR (A : UU0) s q (m1 m2 : N A) Q : q != 1%:i01 ->
+  always s (m1 <| q |> m2) Q -> always s m2 Q.
+Proof.
+move=> q1; rewrite choiceC; apply: always_choiceL.
+by apply/prob_gt0; rewrite /= onemE subr_gt0; exact/prob_lt1.
+Qed.
+
+Let always_cont (A : UU0) (p : M A) s (B : UU0) (f : A -> N B) Q :
+  pre (c |~ p) s -> always s ((c !~ p : N A) >>= f) Q ->
+  forall a s', post (c |~ p) s a s' -> always s' (f a) Q.
+Proof.
+move: s B f Q; rewrite /freer_to_prob /freer_to_hoare.
+elim/denote_ind2: _.
+- by move=> X x s B f Q _; rewrite bindretf=> fQ a s' [<- <-].
+- move=> X Y h1 m1 k1 g IH1 IH2 s B f Q [pre1 pre2].
+  rewrite bindA=> fQ a s2 [y [s1 [post1 post2]]].
+  exact: IH2 (pre2 y s1 post1) (IH1 _ _ _ _ pre1 fQ y s1 post1) a s2 post2.
+- move=> X cmd s B f Q req fQ a s1 [s1E prom].
+  move: fQ; case prj_cmd : (HF.(may_prov).(prj) cmd)=> [g|]; last first.
+    have [_ prom_psem] := psem_compliant c s cmd prj_cmd req.
+    have aE := proj1 ex _ _ _ _ _ prj_cmd req prom prom_psem.
+    rewrite prob_of_contract_store // /always !(bindA (store_op c cmd)).
+    by rewrite !put_store_op !bindretf s1E aE.
+  have fp := proj2 ex _ _ _ _ _ prj_cmd prom.
+  have [_ upd] := coin_compliant c prj_cmd fp.
+  have -> : s1 = s by rewrite s1E; exact: upd.
+  clear s1E upd prom req; rewrite /prob_of_contract prj_cmd.
+  case: g cmd prj_cmd f a fp=> q cmd _ f a fp /=.
+  rewrite /bcoin choice_bindDl !bindretf.
+  case: a fp=> -[]; rewrite ?implybT ?implybF=> q1 q0.
+    exact: always_choiceL.
+  exact: always_choiceR.
+Qed.
+
+(* What holds with probability 1 on the prob side holds in every Hoare
+   post. *)
+Theorem prob_complete (A : UU0) (p : M A) s (Q : A -> S -> Prop) :
+  pre (c |~ p) s -> always s (c !~ p : N A) Q ->
+  forall a s', post (c |~ p) s a s' -> Q a s'.
+Proof.
+move=> pre_p pQ a s' post_p.
+have := @always_cont A p s A Ret Q pre_p; rewrite bindmret.
+by move/(_ pQ a s' post_p); exact: always_retP.
+Qed.
+
+End prob_complete.
 
 End prob_sound.
