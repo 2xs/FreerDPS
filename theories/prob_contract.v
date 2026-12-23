@@ -133,8 +133,75 @@ Lemma freer_to_prob_component {R : realType} {Fin Fx : effect}
     `{HF : @FlipEff R -< Fx} {S : UU0} {MI : freerMonad Fin}
     {M : freerMonad Fx} {N : probDrStateMonad R S} (c : prob_contract R Fx S)
     (compo : Fin ~~> M) (A : UU0) (p : MI A) :
-  (c !~ denote M compo A p : N A) = denote N (fun X cmd => c !~ compo X cmd) A p.
+(c !~ denote M compo A p : N A) = denote N (fun X cmd => c !~ compo X cmd) A p.
 Proof. exact: denote_fusion. Qed.
+
+(** ** Vertical Composition *)
+
+Section prob_implements.
+Context {R : realType} {Fin Fx : effect} `{HF : @FlipEff R -< Fx}.
+Context {S : UU0} {M : freerMonad Fx} {N : probDrStateMonad R S}.
+
+(** [compo], seen through [c], is the handler [spec]. *)
+Definition prob_implements (compo : component (M := M) Fin Fx)
+    (c : prob_contract R Fx S) (spec : Fin ~~> N) :=
+  forall T (cmd : Fin T), c !~ compo T cmd = spec T cmd.
+
+Lemma freer_to_prob_implements (compo : component (M := M) Fin Fx)
+    (c : prob_contract R Fx S) (spec : Fin ~~> N) {MI : freerMonad Fin}
+    (A : UU0) (p : MI A) :
+  prob_implements compo c spec -> c !~ denote M compo A p = denote N spec A p.
+Proof.
+move=> ok; rewrite freer_to_prob_component. congr (denote _ _ A).
+by apply: functional_extensionality_dep=> ?; exact/funext/ok.
+Qed.
+
+End prob_implements.
+
+(** Stacking [compo1] on [compo2]: [compo2] implements [spec2] through [c],
+    and [compo1], denoted with [spec2], is [spec1]. *)
+Lemma prob_implements_vcomp {R : realType} {Fin Fmid Fx : effect}
+    `{HF : @FlipEff R -< Fx} {S : UU0} {MM : freerMonad Fmid}
+    {M : freerMonad Fx} {N : probDrStateMonad R S}
+    (compo1 : component (M := MM) Fin Fmid)
+    (compo2 : component (M := M) Fmid Fx) (c : prob_contract R Fx S)
+    (spec1 : Fin ~~> N) (spec2 : Fmid ~~> N) :
+  (forall T (cmd : Fin T), denote N spec2 T (compo1 T cmd) = spec1 T cmd) ->
+  prob_implements compo2 c spec2 ->
+  prob_implements (compo1 (/) compo2) c spec1.
+Proof. by move=> + ??? => <-; exact: freer_to_prob_implements. Qed.
+
+(** ** Horizontal Composition *)
+
+(** Two components implementing [spec1] and [spec2] through the same [c]:
+    their sum implements the sum of the specs. *)
+Lemma prob_implements_hcomp {R : realType} {F G Fx : effect}
+    `{HF : @FlipEff R -< Fx} {S : UU0} {M : freerMonad Fx}
+    {N : probDrStateMonad R S}
+    (compo1 : component (M := M) F Fx) (compo2 : component (M := M) G Fx)
+    (c : prob_contract R Fx S) (spec1 : F ~~> N) (spec2 : G ~~> N) :
+  prob_implements compo1 c spec1 -> prob_implements compo2 c spec2 ->
+  prob_implements (compo1 (+) compo2) c (spec1 (+) spec2).
+Proof. by move=> ok1 ok2 T [cmd|cmd]; [exact: ok1 | exact: ok2]. Qed.
+
+(** ** Frame Rule *)
+
+Section prob_frame.
+Context {R : realType} {Fx F : effect} `{HFx : @FlipEff R -< Fx}.
+Context `{HF : @FlipEff R -< F} `{HP : F -< Fx}.
+Context {S : UU0} {M : freerMonad Fx} {MF : freerMonad F}.
+Context {N : probDrStateMonad R S}.
+Context (c : prob_contract R Fx S) (cF : prob_contract R F S).
+Hypothesis agree : forall X (cmd : F X),
+  (c !~ (ptrigger cmd : M X) : N X) = cF !~ (trigger X cmd : MF X).
+
+Lemma freer_to_prob_lift (A : UU0) (m : MF A) :
+  (c !~ denote M (fun X (cmd : F X) => ptrigger cmd) A m : N A) = cF !~ m.
+Proof.
+by apply: freer_to_prob_implements=> ??; rewrite agree to_prob_triggerE.
+Qed.
+
+End prob_frame.
 
 Section prob_correct_component.
 Context {R : realType} {Fin Fx : effect} `{HF : @FlipEff R -< Fx}.

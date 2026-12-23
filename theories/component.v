@@ -8,6 +8,8 @@ From FreerDPS Require Import init effect freer contract hoare.
 From mathcomp Require Import ssreflect classical_sets.
 From monae Require Import hierarchy.
 
+Declare Scope component_scope.
+Global Open Scope component_scope.
 (** * Definition *)
 
 (** In FreeSpec, a _component_ is an entity which exposes an effect [F],
@@ -112,6 +114,9 @@ Definition vcomp {Fin Fmid Fx : effect} {MM : freerMonad Fmid}
     (compo2 : component (M := M) Fmid Fx) : component (M := M) Fin Fx :=
   fun _ cmd => denote M compo2 _ (compo1 _ cmd).
 
+(* [compo1] over [compo2]. *)
+Infix "(/)" := vcomp (at level 40, left associativity) : component_scope.
+
 Lemma correct_component_vcomp {Fx Fin Fmid Fout : effect} `{Fout -<? Fx}
     {MM : freerMonad Fmid} {M : freerMonad Fx} {Sin Smid Sout : UU0}
     (compo1 : component (M := MM) Fin Fmid)
@@ -121,7 +126,7 @@ Lemma correct_component_vcomp {Fx Fin Fmid Fout : effect} `{Fout -<? Fx}
     (R1 : Sin -> set Smid) (R2 : Smid -> set Sout) :
   correct_component compo1 cin cmid R1 ->
   correct_component compo2 cmid cout R2 ->
-  correct_component (vcomp compo1 compo2) cin cout
+  correct_component (compo1 (/) compo2) cin cout
     (fun sin sout => exists smid, R1 sin smid /\ R2 smid sout).
 Proof.
 move=> ok1 ok2 ?? [?] [inv1 inv2] ?? req.
@@ -140,6 +145,8 @@ Definition hcomp {F G : effect} {M : UU0 -> UU0} (hf : F ~~> M)
   | in_right cmd => hg X cmd
   end.
 
+Infix "(+)" := hcomp (at level 50, left associativity) : component_scope.
+
 Lemma correct_component_hcomp {Fx F G Fout : effect} `{Fout -<? Fx}
     {M : freerMonad Fx} {Sin Sout : Type}
     (compo1 : component (M := M) F Fx) (compo2 : component (M := M) G Fx)
@@ -147,7 +154,7 @@ Lemma correct_component_hcomp {Fx F G Fout : effect} `{Fout -<? Fx}
     (rel_inv : Sin -> Sout -> Prop) :
   correct_component compo1 cf cout rel_inv ->
   correct_component compo2 cg cout rel_inv ->
-  correct_component (M := M) (hcomp compo1 compo2)
+  correct_component (compo1 (+) compo2)
     (cf -^- cg : contract (eplus F G) Sin) cout rel_inv.
 Proof.
 move=> ok1 ok2 sin sout inv T [cmd|cmd] /= req.
