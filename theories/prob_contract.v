@@ -59,7 +59,7 @@ Arguments coin_compliant {R Fx _ S} p [s X cmd f x].
 
 Section prob_of_contract.
 Context {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx} {S : UU0}.
-Context {N : probDrStateMonad R S}.
+Context {N : probSemanticsMonad R S}.
 Variable c : prob_contract R Fx S.
 
 Definition store_op X (cmd : Fx X) : N X :=
@@ -108,7 +108,7 @@ End prob_of_contract.
 
 Section freer_to_prob.
 Context {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx} {S : UU0}.
-Context {M : freerMonad Fx} {N : probDrStateMonad R S}.
+Context {M : freerMonad Fx} {N : probSemanticsMonad R S}.
 Variable c : prob_contract R Fx S.
 
 Definition freer_to_prob : M ~~> N := denote N (prob_of_contract c).
@@ -139,7 +139,7 @@ Notation "c !~ p" := (freer_to_prob c p) (at level 60, no associativity).
     probabilistic view. *)
 Lemma freer_to_prob_component {R : realType} {Fin Fx : effect}
     `{HF : @FlipEff R -< Fx} {S : UU0} {MI : freerMonad Fin}
-    {M : freerMonad Fx} {N : probDrStateMonad R S} (c : prob_contract R Fx S)
+    {M : freerMonad Fx} {N : probSemanticsMonad R S} (c : prob_contract R Fx S)
     (compo : Fin ~~> M) (A : UU0) (p : MI A) :
   (c !~ denote M compo A p : N A) = denote N (fun X cmd => c !~ compo X cmd) A p.
 Proof. exact: denote_fusion. Qed.
@@ -148,7 +148,7 @@ Proof. exact: denote_fusion. Qed.
 
 Section prob_implements.
 Context {R : realType} {Fin Fx : effect} `{HF : @FlipEff R -< Fx}.
-Context {S : UU0} {M : freerMonad Fx} {N : probDrStateMonad R S}.
+Context {S : UU0} {M : freerMonad Fx} {N : probSemanticsMonad R S}.
 
 (** [compo], seen through [c], is the handler [spec]. *)
 Definition prob_implements (compo : component (M := M) Fin Fx)
@@ -172,7 +172,7 @@ End prob_implements.
     and [compo1], denoted with [spec2], is [spec1]. *)
 Lemma prob_implements_vcomp {R : realType} {Fin Fmid Fx : effect}
     `{HF : @FlipEff R -< Fx} {S : UU0} {MM : freerMonad Fmid}
-    {M : freerMonad Fx} {N : probDrStateMonad R S}
+    {M : freerMonad Fx} {N : probSemanticsMonad R S}
     (compo1 : component (M := MM) Fin Fmid)
     (compo2 : component (M := M) Fmid Fx) (c : prob_contract R Fx S)
     (spec1 : Fin ~~> N) (spec2 : Fmid ~~> N) :
@@ -190,7 +190,7 @@ Section prob_frame.
 Context {R : realType} {Fx F : effect} `{HFx : @FlipEff R -< Fx}.
 Context `{HF : @FlipEff R -< F} `{HP : F -< Fx}.
 Context {S : UU0} {M : freerMonad Fx} {MF : freerMonad F}.
-Context {N : probDrStateMonad R S}.
+Context {N : probSemanticsMonad R S}.
 Context (c : prob_contract R Fx S) (cF : prob_contract R F S).
 Hypothesis agree : forall X (cmd : F X),
   prob_of_contract (N := N) c (inj cmd) = prob_of_contract cF cmd.
@@ -219,7 +219,7 @@ End prob_frame.
 
 Section prob_correct_component.
 Context {R : realType} {Fin Fx : effect} `{HF : @FlipEff R -< Fx}.
-Context {S : UU0} {M : freerMonad Fx} {N : probDrStateMonad R S}.
+Context {S : UU0} {M : freerMonad Fx} {N : probSemanticsMonad R S}.
 
 Definition prob_correct_component (compo : component (M := M) Fin Fx)
     (c : prob_contract R Fx S) (s0 : S)
@@ -232,7 +232,7 @@ End prob_correct_component.
 
 Section prob_sound.
 Context {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx} {S : UU0}.
-Context {M : freerMonad Fx} {N : probDrStateMonad R S}.
+Context {M : freerMonad Fx} {N : probSemanticsMonad R S}.
 Import Num.Theory.
 Local Open Scope ring_scope.
 
@@ -305,7 +305,7 @@ Proof.
 move=> m1Q m2Q; have [q0|q_neq0] := eqVneq q 0%:i01.
   by rewrite q0 choice0; apply: m2Q; rewrite q0; apply/prob_lt1; exact: ltr01.
 have [q1|q_neq1] := eqVneq q 1%:i01; first by rewrite q1 choice1; exact: m1Q.
-rewrite /always !choice_bindDl !choice_bindDr.
+rewrite /always !choice_bindDl !put_choice.
 by congr (_ <| _ |> _); [exact: m1Q | exact: m2Q].
 Qed.
 
@@ -400,17 +400,14 @@ Qed.
 
    [always] is an equation between programs, and the laws alone cannot give
    a fact back from such an equation: in the one-point model, where all
-   programs are equal, [always] holds even for [False].  As monae does in
-   [applications/example_spark.v], the converse takes two hypotheses on [N]:
-   - [injective_return], the one of [example_spark.v];
-   - [choice_converse], the prob counterpart of [idempotent_converse] there:
-     if a mixture with weight [q != 0] only returns pairs tagged [true], so
-     does its first branch.  In convex-space terms, the programs [t] with
-     [tagged_true t] form a face.
+   programs are equal, [always] holds even for [False].  The converse uses
+   the two non-equational properties of [probSemanticsMonad] (see
+   prob_state.v): [put_ret_inj] at the last step, and [choice_converse] at
+   each coin flip.
 
-   Reading: S.-C. Mu, "Equational Reasoning for Non-deterministic Monad: A
-   Case study of Spark Aggregation", TR-IIS-19-002 (the hypotheses of
-   [example_spark.v]).  Not in Zotero yet. *)
+   Reading: S.-C. Mu, "Equational reasoning for non-determinism monad: the
+   case of Spark aggregation", TR-IIS-19-002, 2019, arXiv:2101.09408 (the
+   hypotheses of monae's [example_spark.v]). *)
 
 (* [t] only returns pairs tagged [true]. *)
 Definition tagged_true (A : UU0) (t : N (A * bool)%type) :=
@@ -428,30 +425,13 @@ Definition exact_contract :=
      @flip_promise R S s X f x).
 
 Section prob_complete.
-Hypothesis injective_return : forall (C : UU0) (x1 x2 : C),
-  Ret x1 = Ret x2 :> N C -> x1 = x2.
-Hypothesis choice_converse : forall (A : UU0) q (t1 t2 : N (A * bool)%type),
-  q != 0%:i01 -> tagged_true (t1 <| q |> t2) -> tagged_true t1.
 Hypothesis ex : exact_contract.
-
-Let put_ret_inj (C : UU0) s (x y : C) :
-  put s >> Ret x = put s >> Ret y :> N C -> x = y.
-Proof.
-move=> E; apply: injective_return.
-have key z s' : put s' >> Ret z =
-    (put s >> Ret z) >>= (fun w => put s' >> Ret w) :> N C.
-  by rewrite bindA bindretf -bindA putput.
-have back z : Ret z = get >>= (fun s' => put s' >> Ret z) :> N C.
-  by rewrite -bindA getput bindskipf.
-rewrite (back x) (back y); bind_ext=> s'.
-by rewrite (key x s') (key y s') E.
-Qed.
 
 Let always_retP (A : UU0) s (a : A) (Q : A -> S -> Prop) :
   always s (Ret a) Q -> Q a s.
 Proof.
 rewrite /always !bindretf /test /pass -!bindA !putgetput.
-by move=> H; move: (put_ret_inj H)=> -[] /asboolP.
+by move=> H; move: (put_ret_inj _ _ _ _ H)=> -[] /asboolP.
 Qed.
 
 Let pass_mark (A : UU0) s (m : N A) Q :
@@ -469,8 +449,11 @@ Proof. by rewrite /always /tagged_true (@pass_mark _ s m Q); split=> /esym. Qed.
 Let always_choiceL (A : UU0) s q (m1 m2 : N A) Q : q != 0%:i01 ->
   always s (m1 <| q |> m2) Q -> always s m1 Q.
 Proof.
-move=> q0 /always_tagged; rewrite choice_bindDl choice_bindDr.
-by move=> /(@choice_converse _ _ _ _ q0) m1Q; exact/always_tagged.
+move=> q0 /always_tagged; rewrite /tagged_true choice_bindDl put_choice=> mix.
+pose g (x : A * bool) := (x.1, true).
+have gg : g \o g = g by [].
+apply/always_tagged; rewrite /tagged_true.
+exact: (choice_converse _ _ _ _ _ gg q0 mix).
 Qed.
 
 Let always_choiceR (A : UU0) s q (m1 m2 : N A) Q : q != 1%:i01 ->
