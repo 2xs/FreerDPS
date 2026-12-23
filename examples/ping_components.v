@@ -319,6 +319,31 @@ split=> // t ns' run; have [_ cinv'] := ping_post t ns' run.
 by do 2 split=>//; exact: post_ping_with pinv run.
 Qed.
 
+(** A program over [ping_round], run on the ping component: one round,
+    then retries if it failed. Its safety and the empty network come from
+    [ping_correct] through vertical composition. *)
+Context {MP : freerMonad ping_round}.
+
+Definition round_then_retry (fuel : nat) : MP outcome :=
+  ptrigger one_round >>= fun o =>
+  if success_event o then Ret o else ptrigger (retry_round fuel).
+
+Lemma round_then_retry_ok fuel ns : ping_inv ns ->
+  pre (ping_contract |~
+    denote M (ping_with client server) _ (round_then_retry fuel)) ns /\
+  forall r ns', post (ping_contract |~
+    denote M (ping_with client server) _ (round_then_retry fuel)) ns r ns' ->
+  ping_inv ns'.
+Proof.
+move=> pinv; have inv : chan_inv ns /\ ping_inv ns.
+  by rewrite pinv; split=> //; exact: queues_inv_empty.
+have pre_tt : pre (no_contract ping_round |~ round_then_retry fuel) tt.
+  rewrite /ptrigger freer_to_hoare_bindE to_hoare_triggerE; split=> // o [] _.
+  by case: success_event; rewrite ?pre_ret ?to_hoare_triggerE.
+have [pre_p post_p] := correct_component_denote ping_correct inv pre_tt.
+by split=> // r ns' /post_p [_ [_ []]].
+Qed.
+
 End proto_empty.
 
 (** * Probability of Success *)
