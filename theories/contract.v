@@ -93,7 +93,7 @@ Definition forbid_specs (F : effect) : contract F unit :=
     contracts together, by means of the [contractprod] operator. Given [F] and [E]
     two effs, if we can reason about [F] and [E] independently (e.g., the
     caller obligations of [E] do not vary when we use [F]), then we can compose
-    [ci : contract F ΩF] and [cj : contract E ΩE], such that [contractprod ci cj] in a
+    [ci : contract F SF] and [cj : contract E SE], such that [contractprod ci cj] in a
     contract for [F + E]. *)
 
 Definition gen_state_update {Fx F : effect} `{F -<? Fx}
@@ -115,17 +115,17 @@ Definition gen_promise [Fx F] `{F -<? Fx}
   : Prop :=
   if prj cmd is Some cmd then promise c s cmd t else True.
 
-Definition contractprod {Fx F E : effect} `{F -< Fx, E -< Fx}
-    {ΩF ΩE : Type}
-    (ci : contract F ΩF) (cj : contract E ΩE)
-  : contract Fx (ΩF * ΩE) :=
-  {| state_update := fun (s : ΩF * ΩE) (T : Type) (cmd : Fx T) (t : T) =>
+Definition contractprod {Fx F E : effect} `{[:: F; E] -<< Fx}
+    {SF SE : Type}
+    (ci : contract F SF) (cj : contract E SE)
+  : contract Fx (SF * SE) :=
+  {| state_update := fun (s : SF * SE) (T : Type) (cmd : Fx T) (t : T) =>
                     (gen_state_update ci (fst s) cmd t,
                      gen_state_update cj (snd s) cmd t)
-  ;  requirement := fun (s : ΩF * ΩE) (T : Type) (cmd : Fx T) =>
+  ;  requirement := fun (s : SF * SE) (T : Type) (cmd : Fx T) =>
                        gen_requirement ci (fst s) cmd /\
                        gen_requirement cj (snd s) cmd
-  ;  promise := fun (s : ΩF * ΩE) (T : Type) (cmd : Fx T) (t : T) =>
+  ;  promise := fun (s : SF * SE) (T : Type) (cmd : Fx T) (t : T) =>
                    gen_promise ci (fst s) cmd t /\ gen_promise cj (snd s) cmd t
   |}.
 
