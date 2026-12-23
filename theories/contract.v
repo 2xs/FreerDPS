@@ -202,17 +202,17 @@ Coercion shared : contracts >-> contract.
 
 Infix "-^-" := ccons (at level 20, right associativity) : contract_scope.
 
-Definition contractprod {Fx F E : effect} `{F -< Fx, E -< Fx}
-    {ΩF ΩE : Type}
-    (ci : contract F ΩF) (cj : contract E ΩE)
-  : contract Fx (ΩF * ΩE) :=
-  {| state_update := fun (s : ΩF * ΩE) (T : Type) (cmd : Fx T) (t : T) =>
+Definition contractprod {Fx F E : effect} `{[:: F; E] -<< Fx}
+    {SF SE : Type}
+    (ci : contract F SF) (cj : contract E SE)
+  : contract Fx (SF * SE) :=
+  {| state_update := fun (s : SF * SE) (T : Type) (cmd : Fx T) (t : T) =>
                     (gen_state_update ci (fst s) cmd t,
                      gen_state_update cj (snd s) cmd t)
-  ;  requirement := fun (s : ΩF * ΩE) (T : Type) (cmd : Fx T) =>
+  ;  requirement := fun (s : SF * SE) (T : Type) (cmd : Fx T) =>
                        gen_requirement ci (fst s) cmd /\
                        gen_requirement cj (snd s) cmd
-  ;  promise := fun (s : ΩF * ΩE) (T : Type) (cmd : Fx T) (t : T) =>
+  ;  promise := fun (s : SF * SE) (T : Type) (cmd : Fx T) (t : T) =>
                    gen_promise ci (fst s) cmd t /\ gen_promise cj (snd s) cmd t
   |}.
 
