@@ -139,6 +139,79 @@ Lemma freer_to_prob_component {R : realType} {Fin Fx : effect}
   (c !~ denote M compo A p : N A) = denote N (fun X cmd => c !~ compo X cmd) A p.
 Proof. exact: denote_fusion. Qed.
 
+(** ** Vertical Composition *)
+
+Section prob_implements.
+Context {R : realType} {Fin Fx : effect} `{HF : @FlipEff R -< Fx}.
+Context {S : UU0} {M : freerMonad Fx} {N : probDrStateMonad R S}.
+
+(** [compo], seen through [c], is the handler [spec]. *)
+Definition prob_implements (compo : component (M := M) Fin Fx)
+    (c : prob_contract R Fx S) (spec : Fin ~~> N) :=
+  forall T (cmd : Fin T), c !~ compo T cmd = spec T cmd.
+
+(** A client program run on such a component is the client denoted with
+    [spec]. *)
+Lemma prob_implements_client (compo : component (M := M) Fin Fx)
+    (c : prob_contract R Fx S) (spec : Fin ~~> N) {MI : freerMonad Fin}
+    (A : UU0) (p : MI A) :
+  prob_implements compo c spec -> c !~ denote M compo A p = denote N spec A p.
+Proof.
+move=> ok; rewrite freer_to_prob_component; congr (denote N _ A p).
+by apply: functional_extensionality_dep=> X; apply: funext=> cmd; exact: ok.
+Qed.
+
+End prob_implements.
+
+(** Stacking [compo1] on [compo2]: [compo2] implements [spec2] through [c],
+    and [compo1], denoted with [spec2], is [spec1]. *)
+Lemma prob_implements_vcomp {R : realType} {Fin Fmid Fx : effect}
+    `{HF : @FlipEff R -< Fx} {S : UU0} {MM : freerMonad Fmid}
+    {M : freerMonad Fx} {N : probDrStateMonad R S}
+    (compo1 : component (M := MM) Fin Fmid)
+    (compo2 : component (M := M) Fmid Fx) (c : prob_contract R Fx S)
+    (spec1 : Fin ~~> N) (spec2 : Fmid ~~> N) :
+  (forall T (cmd : Fin T), denote N spec2 T (compo1 T cmd) = spec1 T cmd) ->
+  prob_implements compo2 c spec2 ->
+  prob_implements (M := M) (fun X cmd => denote M compo2 X (compo1 X cmd))
+    c spec1.
+Proof. by move=> ok1 ok2 T cmd; rewrite -ok1; exact: prob_implements_client. Qed.
+
+(** ** Frame Rule *)
+
+(** [c] on [Fx] and [cF] on [F] run each command of [F] the same way.  Then
+    [c] reads a program that only uses [F] as [cF] does. *)
+Section prob_frame.
+Context {R : realType} {Fx F : effect} `{HFx : @FlipEff R -< Fx}.
+Context `{HF : @FlipEff R -< F} `{HP : F -< Fx}.
+Context {S : UU0} {M : freerMonad Fx} {MF : freerMonad F}.
+Context {N : probDrStateMonad R S}.
+Context (c : prob_contract R Fx S) (cF : prob_contract R F S).
+Hypothesis agree : forall X (cmd : F X),
+  prob_of_contract (N := N) c (inj cmd) = prob_of_contract cF cmd.
+
+Lemma freer_to_prob_lift (A : UU0) (m : MF A) :
+  (c !~ denote M (fun X (cmd : F X) => ptrigger cmd) A m : N A) = cF !~ m.
+Proof.
+rewrite freer_to_prob_component; congr (denote N _ A m).
+apply: functional_extensionality_dep=> X; apply: funext=> cmd.
+by rewrite /ptrigger to_prob_triggerE agree.
+Qed.
+
+Lemma freer_to_prob_only (A : UU0) (m : M A)
+    (syn : providesOnlyF (F := F) m) :
+  (c !~ m : N A) = cF !~ (freerSem (sval syn) : MF A).
+Proof.
+case: syn=> syntax syn_m; rewrite /= -syn_m {syn_m m} /freer_to_prob.
+elim: syntax=> [X x | X Y prefix IHprefix suffix IHsuffix | X cmd] /=.
+- by rewrite !denote_ret.
+- rewrite !denote_bind IHprefix; congr (_ >>= _).
+  by apply: funext=> x; rewrite !compE IHsuffix.
+- by rewrite /ptrigger !denote_trigger agree.
+Qed.
+
+End prob_frame.
+
 Section prob_correct_component.
 Context {R : realType} {Fin Fx : effect} `{HF : @FlipEff R -< Fx}.
 Context {S : UU0} {M : freerMonad Fx} {N : probDrStateMonad R S}.
