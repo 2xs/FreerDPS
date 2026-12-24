@@ -138,3 +138,62 @@ case=> -[] [?] [/post_to_hoare_triggerP [-> _]];
 by rewrite freer_contract_left //;  move/post_to_hoare_triggerP=> [-> _]; right.
 Qed.
 End transmit_hoare.
+
+(** * Lossy Socket *)
+
+(** [lossy_socket p e] is the socket [e] built on the socket [e] that always
+    delivers and on the channel: SEND d m sends [m], then loses it with
+    probability [p], and returns whether it was delivered. *)
+Section lossy_socket.
+Context {R : realType} {msg : Type} {endpoint : eqType} {Fx : effect}.
+Context (p : {prob R}) (e : endpoint).
+Context `{socket_api msg e -< Fx} `{NETWORK endpoint -< Fx}.
+Context `{@FlipEff R -< Fx} {M : freerMonad Fx}.
+
+Definition lossy_socket : component (M := M) (socket_api msg e) Fx :=
+  fun _ cmd => match cmd with
+  | SEND d m => ptrigger (SEND e d m) >>
+      ((ptrigger (DROP (e, d)) >> Ret false) <|| p ||> Ret true)
+  | RECV s => ptrigger (RECV msg e s)
+  end.
+
+(** The lower contract [c] reads the socket commands as the socket that
+    always delivers, and the channel commands as [network_c] and
+    [flip_c]. *)
+Variable may_send : endpoint * endpoint -> msg -> bool.
+Variable c : contract Fx (queues msg endpoint).
+Hypothesis c_sock : forall X (cmd : socket_api msg e X),
+  c |~ (ptrigger cmd : M X) = socket_c may_send false e |~ (ptrigger cmd : M X).
+Hypothesis c_net : forall X (cmd : NETWORK endpoint X),
+  c |~ (ptrigger cmd : M X) = network_c (msg := msg) |~ (ptrigger cmd : M X).
+Hypothesis c_flip : forall X (cmd : @FlipEff R X),
+  c |~ (ptrigger cmd : M X) =
+  flip_c (R := R) (S := queues msg endpoint) |~ (ptrigger cmd : M X).
+
+Theorem lossy_socket_correct :
+  correct_component lossy_socket (socket_c may_send true e) c eq.
+Proof.
+move=> sin _ <- T [d m|s] /= req; last first.
+  split; first by rewrite c_sock pre_recv.
+  by move=> t s'; rewrite c_sock=> /post_recvP [-> ->].
+split.
+  rewrite freer_to_hoare_bindE; split; first by rewrite c_sock pre_send.
+  move=> b s1; rewrite c_sock=> /post_sendP [-> /= ->].
+  rewrite /freer_choice /flip freer_to_hoare_bindE c_flip.
+  split; first by rewrite pre_to_hoare_triggerP.
+  move=> [] s2 /post_to_hoare_triggerP [-> _] /=; last by rewrite pre_ret.
+  rewrite freer_to_hoare_bindE c_net; split.
+    by rewrite pre_to_hoare_triggerP /= /const_witness /holds_packet
+      fill_queue_slot /nilp size_rcons.
+  by move=> *; rewrite pre_ret.
+move=> t s'; rewrite freer_to_hoare_bindE=> -[b [s1 []]].
+rewrite c_sock=> /post_sendP [-> /= ->].
+rewrite /freer_choice /flip freer_to_hoare_bindE c_flip.
+case=> -[] [s2 [/post_to_hoare_triggerP [-> _] /=]]; last first.
+  by move/post_ret=> [<- <-].
+rewrite freer_to_hoare_bindE c_net.
+case=> -[] [s3 [/post_to_hoare_triggerP [-> _] /post_ret [<- <-]]].
+by rewrite /= drop_fill_queue.
+Qed.
+End lossy_socket.
+Arguments lossy_socket {R msg endpoint Fx} p e {_ _ _ M} [A] _.

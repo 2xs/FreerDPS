@@ -12,6 +12,7 @@ Local Open Scope classical_set_scope.
 (* Generic sockets, the endpoint type and the message type are given by       *)
 (* the protocol.                                                              *)
 (*           socket_api e == the socket of endpoint e: SEND to a destination, *)
+(*                           returning whether the message was delivered,     *)
 (*                           RECV from a source                               *)
 (*                 queues == one FIFO queue per directed pair (src, dst) of   *)
 (*                           endpoints, indexed by the pair                   *)
@@ -19,9 +20,11 @@ Local Open Scope classical_set_scope.
 (*   update_queue f sd qs == the queue sd of qs becomes f of itself           *)
 (*     fill_queue sd m qs == m is appended to the queue sd of qs              *)
 (*    consume_queue sd qs == the head of the queue sd of qs is removed        *)
-(*    socket_c may_send e == the contract of socket_api e: SEND d m requires  *)
-(*                           may_send (e, d) m, RECV s returns the head of    *)
-(*                           the queue (s, e)                                 *)
+(* socket_c may_send lossy e == the contract of socket_api e: SEND d m      *)
+(*                           requires may_send (e, d) m and appends m to the  *)
+(*                           queue (e, d) when delivered, which it always is  *)
+(*                           unless lossy; RECV s returns the head of the     *)
+(*                           queue (s, e)                                     *)
 (* queues_inv may_send qs == every message in qs was allowed by may_send      *)
 (*      queues_inv_update == an update that keeps every message of its queue  *)
 (*                           allowed keeps queues_inv                         *)
@@ -32,7 +35,7 @@ Section sock_s.
 Context (msg : Type) (endpoint : eqType).
 
 Inductive socket_api (e : endpoint) : effect :=
-| SEND (d : endpoint) (m : msg) : socket_api e unit
+| SEND (d : endpoint) (m : msg) : socket_api e bool
 | RECV (s : endpoint) : socket_api e (option msg).
 
 Definition queues := endpoint * endpoint -> seq msg.
@@ -85,12 +88,14 @@ Lemma consume_empty_queues sd : consume_queue sd empty_queues = empty_queues.
 Proof. exact: update_queue_id. Qed.
 
 Section socket_contract.
-Context (may_send : endpoint * endpoint -> msg -> bool) (e : endpoint).
+Context (may_send : endpoint * endpoint -> msg -> bool) (lossy : bool).
+Context (e : endpoint).
 
 Definition socket_step qs : forall X, socket_api e X -> X -> queues :=
-  fun X cmd _ => match cmd with
-  | SEND d m => fill_queue (e, d) m qs
-  | RECV s => consume_queue (s, e) qs
+  fun X cmd => match cmd with
+  | SEND d m => fun delivered =>
+      if delivered then fill_queue (e, d) m qs else qs
+  | RECV s => fun _ => consume_queue (s, e) qs
   end.
 
 Definition socket_req qs : forall X, socket_api e X -> Prop :=
@@ -101,7 +106,7 @@ Definition socket_req qs : forall X, socket_api e X -> Prop :=
 
 Definition socket_promise qs : forall X, socket_api e X -> X -> Prop :=
   fun X cmd => match cmd with
-  | SEND _ _ => fun _ => True
+  | SEND _ _ => fun delivered => ~~ lossy ==> delivered
   | RECV s => fun result => result = ohead (qs (s, e))
   end.
 
@@ -129,14 +134,14 @@ Lemma queues_inv_consume may_send sd qs :
   queues_inv may_send qs -> queues_inv may_send (consume_queue sd qs).
 Proof. by move=> *; apply: queues_inv_update=> // -[|? ?] //= /andP []. Qed.
 
-Lemma socket_handler_preserves_inv may_send e X (cmd : socket_api e X) :
+Lemma socket_handler_preserves_inv may_send lossy e X (cmd : socket_api e X) :
   preserves_invariant (queues_inv may_send)
-    (hoare_of_contract (socket_c may_send e) cmd).
+    (hoare_of_contract (socket_c may_send lossy e) cmd).
 Proof.
 move=> qs + qs' + [-> _] inv.
 rewrite /gen_state_update /gen_requirement /=.
 case: cmd=> [d' m' |s'] x Hsend /=; last exact: queues_inv_consume.
-apply: queues_inv_update=> // q.
+case: x=> //; apply: queues_inv_update=> // q.
 by rewrite all_rcons Hsend.
 Qed.
 
@@ -145,7 +150,7 @@ Context {Fx : effect} (e : endpoint) `{socket_api e -< Fx}.
 Context {M : freerMonad Fx}.
 
 Fact syn_send d m :
-  providesOnlyF (F := socket_api e) (ptrigger (SEND e d m) : M unit).
+  providesOnlyF (F := socket_api e) (ptrigger (SEND e d m) : M bool).
 Proof. by exists (frTrigger (SEND e d m)). Qed.
 
 Fact syn_recv s :
@@ -154,19 +159,20 @@ Proof. by exists (frTrigger (RECV e s)). Qed.
 End socket_syntax.
 
 Section socket_hoare.
-Context (may_send : endpoint * endpoint -> msg -> bool) (e : endpoint).
+Context (may_send : endpoint * endpoint -> msg -> bool) (lossy : bool).
+Context (e : endpoint).
 Context {Fx : effect} `{socket_api e -< Fx} {M : freerMonad Fx}.
 
-Local Abbreviation c := (socket_c may_send e).
+Local Abbreviation c := (socket_c may_send lossy e).
 
 Lemma pre_send d m :
-  pre (c |~ (ptrigger (SEND e d m) : M unit)) = [set _ | may_send (e, d) m].
+  pre (c |~ (ptrigger (SEND e d m) : M bool)) = [set _ | may_send (e, d) m].
 Proof. by apply/seteqP; split=> qs; rewrite pre_to_hoare_triggerP. Qed.
 
-Lemma post_sendP d m qs u qs' :
-  post (c |~ (ptrigger (SEND e d m) : M unit)) qs u qs' <->
-  qs' = fill_queue (e, d) m qs.
-Proof. by rewrite post_to_hoare_triggerP; split=> [[]|]. Qed.
+Lemma post_sendP d m qs b qs' :
+  post (c |~ (ptrigger (SEND e d m) : M bool)) qs b qs' <->
+  qs' = (if b then fill_queue (e, d) m qs else qs) /\ (~~ lossy ==> b).
+Proof. exact: post_to_hoare_triggerP. Qed.
 
 Lemma pre_recv s :
   pre (c |~ (ptrigger (RECV e s) : M (option msg))) = [set: _].
