@@ -318,6 +318,7 @@ have [ping_pre ping_post] := ping_with_correct client_ping_correct
 split=> // t ns' run; have [_ cinv'] := ping_post t ns' run.
 by do 2 split=>//; exact: post_ping_with pinv run.
 Qed.
+
 End proto_empty.
 
 (** * Probability of Success *)
