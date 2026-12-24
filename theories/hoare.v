@@ -483,7 +483,7 @@ Definition providesOnlyF (n : M A) := {m | freerSem (F := F) m = n}.
 End split_effects.
 
 Section contract_correspondance.
-Context {Fx F G : effect} `{F ;; G -<< Fx} {M : freerMonad Fx}
+Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}
   {T : Type} {U : UU0} (cf : contract F T) (cg : contract G T).
 
 Lemma freer_contract_left (m : M U) :
@@ -524,7 +524,7 @@ End contract_correspondance.
     shared contract is replaced by [cf] (resp. [cg]) on the program
     itself. *)
 Section contract_lift.
-Context {Fx F G : effect} `{F ;; G -<< Fx} {M : freerMonad Fx}
+Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}
   {T : Type} {U : UU0} (cf : contract F T) (cg : contract G T).
 
 Lemma freer_contract_liftl {MF : freerMonad F} (m : MF U) :
@@ -570,7 +570,7 @@ elim: syntax=>
 Qed.
 End syntax_inclusion.
 Section lift_shared_contract.
-Context {Fx Fg F G : effect} `{F ;; G -<< Fg} `{Fg -< Fx}.
+Context {Fx Fg F G : effect} `{[:: F; G] -<< Fg} `{Fg -< Fx}.
 Context {M : freerMonad Fx} {T : Type} {U : Type}.
 Variables (cf : contract F T) (cg : contract G T).
 
@@ -590,7 +590,7 @@ Qed.
 End lift_shared_contract.
 
 Section shared_invariant.
-Context {Fx F E : effect} `{F ;; E -<< Fx} {S : Type} (inv : set S).
+Context {Fx F E : effect} `{[:: F; E] -<< Fx} {S : Type} (inv : set S).
 Context (cf : contract F S) (ce : contract E S).
 
 (** A shared contract preserves an invariant as soon as both parts do. *)
@@ -617,7 +617,7 @@ End shared_invariant.
   multimatch goal with
   | inner : ?F -< ?Fx |- @providesOnlyF _ ?Fx _ _ _ _ =>
       solve [by apply: (providesOnlyFT (F:=F))]
-  | inner : ?F;;?G -<< ?Fx
+  | inner : [:: ?F; ?G] -<< ?Fx
       |- @providesOnlyF _ ?Fx _ _ _ _ =>
       solve [by apply: (providesOnlyFT (F:=F))
             | by apply: (providesOnlyFT (F:=G))]

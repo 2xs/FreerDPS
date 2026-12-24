@@ -10,7 +10,7 @@
     be used, and what to expect the result computed by “correct” operational
     semantics (according to a certain definition of “correct”). *)
 
-From mathcomp Require Import ssreflect ssrfun.
+From mathcomp Require Import ssreflect ssrfun seq.
 From FreerDPS Require Import init monae_extra effect freer mathcomp_extra.
 From HB Require Import structures.
 
@@ -133,7 +133,7 @@ Infix "-*-" := contractprod (at level 20) : contract_scope .
 
 (** We also introduce a second composition operator which shares the
     witness state among its two operands. *)
-Definition sharedcontractprod {Fx F E : effect} `{F ;; E -<< Fx}
+Definition sharedcontractprod {Fx F E : effect} `{[:: F; E] -<< Fx}
     {S : Type} (ci : contract F S) (cj : contract E S)
   : contract Fx S :=
   {|

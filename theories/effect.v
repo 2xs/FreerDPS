@@ -22,7 +22,7 @@
 (* References: Kiselyov, FreeSpec *)
 (******************************************************************************)
 
-From mathcomp Require Import ssreflect ssrfun.
+From mathcomp Require Import ssreflect ssrfun ssrbool eqtype ssrnat seq.
 From monae Require Import hierarchy.
 
 Local Open Scope monae_scope.
@@ -76,23 +76,10 @@ Instance default_MayProvide (F E : effect) : (E -<? F) |1000 :=
 Class Distinguish (Fx F E : effect) `{F -< Fx} `{E -<? Fx} : Prop :=
   { injK_None : forall {A} (cmd: F A), prj (inj cmd) = None }.
 
-Class StrictProvide2 (Fx F1 F2 : effect)
-  : Type := {
-    p1 :: F1 -< Fx;
-    p2 :: F2 -< Fx;
-    d1 :: @Distinguish Fx F1 F2 p1 p2.(may_prov) ;
-    d2 :: @Distinguish Fx F2 F1 p2 p1.(may_prov) ;
-  }.
-
-Notation "F1 ;; F2 -<< Fx" := (StrictProvide2 Fx F1 F2 )
-                              (at level 50, no associativity): type_scope.
-
 #[global] Hint Mode MayProvide + + : typeclass_instances.
 #[global] Hint Mode Provide + + : typeclass_instances.
 #[global] Hint Mode Distinguish + + + - -:
   typeclass_instances.
-#[global] Hint Mode StrictProvide2 - - - :
-   typeclass_instances.
 
 (** * Composing Effects *)
 
@@ -275,84 +262,180 @@ Instance distinguish_provideT
       (@provideT FX Fx G pg outer).(may_prov).
 Proof. by constructor=> A cmd /=; rewrite !injK_Some injK_None. Defined.
 
-(** Effects below the two children of a strict pair are distinguished:
-    [F] is under the left child [Fl], [G] under the right child [Fr]. *)
-Instance distinguish_strictT
-    (FX Fl Fr F G : effect)
-    (sp : Fl ;; Fr -<< FX) (pf : F -< Fl) (pg : G -< Fr) :
-    @Distinguish FX F G
-      (@provideT FX Fl F pf sp.(p1))
-      (@provideT FX Fr G pg sp.(p2)).(may_prov).
-Proof. by constructor=> A cmd /=; rewrite injK_None. Defined.
+(** * Strict Composites *)
 
-(** This one is not an instance because the typeclass
-  * resolver would just loop wildly otherwise *)
-Definition strictProvideT
-    (FX Fx F G : effect)
-    (sp : F ;; G -<< Fx) (outer : Fx -< FX) :
-    F ;; G -<< FX :=
-{|
-  p1 := @provideT FX Fx F sp.(p1) outer;
-  p2 := @provideT FX Fx G sp.(p2) outer
-|}.
+Inductive eempty : effect := .
 
-Ltac find_strict_provideT :=
-  multimatch goal with
-  | inner : @StrictProvide2 ?Fx ?F ?G
-      |- @StrictProvide2 ?FX ?F ?G =>
-      let outer := constr:(_ : @Provide FX Fx) in
-      exact (@strictProvideT FX Fx F G inner outer)
+(** Every composite provides the empty effect. *)
+Definition eempty_Provide (Fx : effect) : eempty -< Fx.
+Proof.
+by refine {| may_prov := default_MayProvide Fx eempty;
+             inj := fun A (cmd : eempty A) => match cmd with end |}=> ? [].
+Defined.
+
+Lemma distinguish_eempty_l (Fx G : effect) (mG : G -<? Fx) :
+  @Distinguish Fx eempty G (eempty_Provide Fx) mG.
+Proof. by constructor=> ? []. Qed.
+
+Lemma distinguish_eempty_r (Fx F : effect) (pF : F -< Fx) :
+  @Distinguish Fx F eempty pF (eempty_Provide Fx).(may_prov).
+Proof. by constructor. Qed.
+
+(** [Fs -<< Fx]: [Fx] provides every effect of the list [Fs], and any two
+    of them are distinguished.  Out of the list, [nth] gives [eempty]. *)
+Class StrictProvide (Fx : effect) (Fs : seq effect) : Type := {
+  sp_prov : forall i, nth eempty Fs i -< Fx ;
+  sp_dist : forall i j, i != j ->
+    @Distinguish Fx (nth eempty Fs i) (nth eempty Fs j)
+      (sp_prov i) (sp_prov j).(may_prov) }.
+Arguments sp_prov {Fx Fs} _ _.
+Arguments sp_dist {Fx Fs} _ _ _ _.
+
+Notation "Fs -<< Fx" := (StrictProvide Fx Fs)
+  (at level 50, no associativity) : type_scope.
+
+#[global] Hint Mode StrictProvide - - : typeclass_instances.
+
+Definition sp_nil (Fx : effect) : [::] -<< Fx :=
+  @Build_StrictProvide Fx [::]
+    (fun n => match n return nth eempty [::] n -< Fx with
+              | 0 | _.+1 => eempty_Provide Fx end)
+    (fun n _ _ => match n with
+                  | 0 | _.+1 => distinguish_eempty_l _ _ _ end).
+
+Definition sp_cons {Fx F : effect} {Fs : seq effect} (pF : F -< Fx)
+    (sp : Fs -<< Fx)
+    (dl : forall j, @Distinguish Fx F (nth eempty Fs j) pF
+                      (sp_prov sp j).(may_prov))
+    (dr : forall j, @Distinguish Fx (nth eempty Fs j) F (sp_prov sp j)
+                      pF.(may_prov)) :
+    (F :: Fs) -<< Fx.
+Proof.
+refine (@Build_StrictProvide Fx (F :: Fs)
+  (fun i => match i return nth eempty (F :: Fs) i -< Fx with
+            | 0 => pF
+            | i'.+1 => sp_prov sp i'
+            end) _).
+case=> [|i] [|j] ij //=;
+  first [exact: dl | exact: dr | exact: (sp_dist sp i j ij)].
+Defined.
+
+(** Effects below two different members of a strict composite are
+    distinguished, whether they are members themselves or lie below one. *)
+Section sp_distinguish.
+Context {FX : effect} {Fs : seq effect} (sp : Fs -<< FX) (i j : nat).
+Context (ij : i != j).
+
+Lemma sp_distTT {F G : effect} (pf : F -< nth eempty Fs i)
+    (pg : G -< nth eempty Fs j) :
+  @Distinguish FX F G (@provideT FX _ F pf (sp_prov sp i))
+    (@provideT FX _ G pg (sp_prov sp j)).(may_prov).
+Proof.
+have D := sp_dist sp i j ij.
+by constructor=> A cmd /=; rewrite injK_None.
+Qed.
+
+Lemma sp_distDT {G : effect} (pg : G -< nth eempty Fs j) :
+  @Distinguish FX (nth eempty Fs i) G (sp_prov sp i)
+    (@provideT FX _ G pg (sp_prov sp j)).(may_prov).
+Proof.
+have D := sp_dist sp i j ij.
+by constructor=> A cmd /=; rewrite injK_None.
+Qed.
+
+Lemma sp_distTD {F : effect} (pf : F -< nth eempty Fs i) :
+  @Distinguish FX F (nth eempty Fs j) (@provideT FX _ F pf (sp_prov sp i))
+    (sp_prov sp j).(may_prov).
+Proof.
+have D := sp_dist sp i j ij.
+by constructor=> A cmd /=; rewrite injK_None.
+Qed.
+
+End sp_distinguish.
+
+(** ** Inference *)
+
+(** The position of [F] in the list [Fs], compared syntactically. *)
+Ltac sp_index F Fs :=
+  lazymatch Fs with
+  | F :: _ => constr:(0)
+  | _ :: ?r => let n := sp_index F r in constr:(S n)
+  end.
+
+(** [F] is a member of a strict composite in the context. *)
+Ltac find_provide_from_strict :=
+  match goal with
+  | sp : ?Fs -<< ?FX |- @Provide ?FX ?F =>
+      let i := sp_index F Fs in exact (sp_prov sp i)
+  end.
+
+(** [F] lies below a member of a strict composite in the context. *)
+Ltac sp_through_members sp FX F Fs k :=
+  lazymatch Fs with
+  | ?G :: ?r =>
+      first [ let inner := constr:(_ : @Provide G F) in
+              exact (@provideT FX G F inner (sp_prov sp k))
+            | sp_through_members sp FX F r constr:(S k) ]
   end.
 
 Ltac find_provideT_from_strict :=
-  multimatch goal with
-  | outer : @StrictProvide2 ?FX ?Fx ?Other
-      |- @Provide ?FX ?F =>
-      let inner := constr:(_ : @Provide Fx F) in
-      exact (@provideT FX Fx F inner outer.(p1))
-  | outer : @StrictProvide2 ?FX ?Other ?Fx
-      |- @Provide ?FX ?F =>
-      let inner := constr:(_ : @Provide Fx F) in
-      exact (@provideT FX Fx F inner outer.(p2))
+  match goal with
+  | sp : ?Fs -<< ?FX |- @Provide ?FX ?F =>
+      sp_through_members sp FX F Fs constr:(0)
   end.
+
+#[global] Hint Extern 498 (@Provide _ _) =>
+  find_provide_from_strict : typeclass_instances.
 #[global] Hint Extern 499 (@Provide _ _) =>
   find_provideT_from_strict : typeclass_instances.
 
-#[global] Hint Extern 500 (@StrictProvide2 _ _ _) =>
-  find_strict_provideT : typeclass_instances.
-
-(* An effect inside the left child of a strict pair, paired with the right
-    child.  [strict_inner_left] keeps the left effect of [inner],
-    [strict_inner_right] its right effect.  Not instances, for the same
-    reason as [strictProvideT]. *)
-Definition strict_inner_left {FX Fx F G L : effect}
-    (inner : F ;; G -<< Fx) (outer : Fx ;; L -<< FX) : F ;; L -<< FX.
-Proof.
-by refine {| p1 := @provideT FX Fx F inner.(p1) outer.(p1); p2 := outer.(p2) |};
-  constructor=> A cmd /=; rewrite injK_None.
-Defined.
-
-Definition strict_inner_right {FX Fx F G L : effect}
-    (inner : F ;; G -<< Fx) (outer : Fx ;; L -<< FX) : G ;; L -<< FX.
-Proof.
-by refine {| p1 := @provideT FX Fx G inner.(p2) outer.(p1); p2 := outer.(p2) |};
-   constructor=> A cmd /=; rewrite injK_None.
-Defined.
-
-Ltac find_strict_inner :=
-  multimatch goal with
-  | outer : @StrictProvide2 ?FX ?Fx ?L, inner : @StrictProvide2 ?Fx ?F ?G
-      |- @StrictProvide2 ?FX ?F ?L =>
-      exact (@strict_inner_left FX Fx F G L inner outer)
-  | outer : @StrictProvide2 ?FX ?Fx ?L, inner : @StrictProvide2 ?Fx ?F ?G
-      |- @StrictProvide2 ?FX ?G ?L =>
-      exact (@strict_inner_right FX Fx F G L inner outer)
+Ltac find_distinguish_strict :=
+  lazymatch goal with
+  | |- @Distinguish ?FX _ _ ?pF ?mG =>
+      match constr:((pF, mG)) with
+      | (@sp_prov FX ?Fs ?sp ?i, @may_prov FX _ (@sp_prov FX ?Fs ?sp ?j)) =>
+          exact (sp_dist sp i j isT)
+      | (@provideT FX _ _ ?pf (@sp_prov FX ?Fs ?sp ?i),
+         @may_prov FX _ (@provideT FX _ _ ?pg (@sp_prov FX ?Fs ?sp ?j))) =>
+          exact (@sp_distTT FX Fs sp i j isT _ _ pf pg)
+      | (@sp_prov FX ?Fs ?sp ?i,
+         @may_prov FX _ (@provideT FX _ _ ?pg (@sp_prov FX ?Fs ?sp ?j))) =>
+          exact (@sp_distDT FX Fs sp i j isT _ pg)
+      | (@provideT FX _ _ ?pf (@sp_prov FX ?Fs ?sp ?i),
+         @may_prov FX _ (@sp_prov FX ?Fs ?sp ?j)) =>
+          exact (@sp_distTD FX Fs sp i j isT _ pf)
+      end
   end.
 
-#[global] Hint Extern 500 (@StrictProvide2 _ _ _) =>
-  find_strict_inner : typeclass_instances.
+#[global] Hint Extern 500 (@Distinguish _ _ _ _ _) =>
+  find_distinguish_strict : typeclass_instances.
 
-Inductive eempty : effect := .
+(** A strict composite over a concrete list is built member by member: each
+    member is found by instance search, and so are the distinctions. *)
+Ltac sp_dist_solve :=
+  let j := fresh "j" in
+  intro j;
+  repeat first [ exact (distinguish_eempty_l _ _ _)
+               | exact (distinguish_eempty_r _ _ _)
+               | destruct j as [|j];
+                 [ cbn [nth sp_prov sp_cons sp_nil];
+                   first [ exact (distinguish_eempty_l _ _ _)
+                         | exact (distinguish_eempty_r _ _ _)
+                         | exact _ ] | ];
+                 cbn [nth sp_prov sp_cons sp_nil] ].
+
+Ltac sp_build :=
+  lazymatch goal with
+  | |- [::] -<< ?Fx => exact (sp_nil Fx)
+  | |- (?F :: ?Fs) -<< ?Fx =>
+      let pF := constr:(_ : @Provide Fx F) in
+      let rest := constr:(ltac:(sp_build) : Fs -<< Fx) in
+      refine (@sp_cons Fx F Fs pF rest _ _); sp_dist_solve
+  end.
+
+#[global] Hint Extern 500 (StrictProvide _ _) =>
+  sp_build : typeclass_instances.
+
 
 (** Another example of general-purpose effect we can define is the [STORE s]
     effect, where [s] is a type for a state, and [STORE s] allows for

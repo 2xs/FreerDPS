@@ -233,7 +233,7 @@ End RespectfulAndRunLemmas.
 
 (** ** Main Theorem *)
 Section controller_s.
-Context {Fx : effect} `{DOORS ;; (STORE nat) -<< Fx}
+Context {Fx : effect} `{[:: DOORS; STORE nat] -<< Fx}
   {M : freerMonad Fx}.
 
 Lemma controller_pre {A : Type} (cmd : CONTROLLER A) (s : state) :

@@ -51,7 +51,7 @@ Definition network_req qs : forall X, NETWORK X -> Prop :=
 Definition network_c : contract NETWORK queues :=
   make_contract network_step network_req no_promise.
 
-Definition channel_c {ChanF : effect} `{NETWORK ;; FlipEff -<< ChanF} :
+Definition channel_c {ChanF : effect} `{[:: NETWORK; FlipEff] -<< ChanF} :
     contract ChanF queues :=
   network_c -^- flip_c.
 
@@ -65,7 +65,7 @@ move=> ?+? _ [-> _]; case: cmd=> ??; exact: queues_inv_drop.
 Qed.
 
 Lemma channel_handler_preserves_inv {ChanF : effect}
-    `{NETWORK ;; FlipEff -<< ChanF} X (cmd : ChanF X) :
+    `{[:: NETWORK; FlipEff] -<< ChanF} X (cmd : ChanF X) :
   preserves_invariant (queues_inv may_send) (hoare_of_contract channel_c cmd).
 Proof.
 apply: shared_preserves_invariant.
@@ -77,7 +77,7 @@ End channel_contract.
 
 Section transmit.
 Context {R : realType} {endpoint : eqType} {Fx : effect}.
-Context `{NETWORK endpoint ;; @FlipEff R -<< Fx} {M : freerMonad Fx}.
+Context `{[:: NETWORK endpoint; @FlipEff R] -<< Fx} {M : freerMonad Fx}.
 Context (p : {prob R}).
 
 Implicit Types sd : (endpoint * endpoint).
@@ -94,7 +94,7 @@ End transmit.
 (* We split because of the provideT we will go through *)
 Section transmit_syntax.
 Context {R : realType} {endpoint : eqType} {ChanF Fx : effect}.
-Context `{Hchan : NETWORK endpoint ;; @FlipEff R -<< ChanF}.
+Context `{Hchan : [:: NETWORK endpoint; @FlipEff R] -<< ChanF}.
 Context `{HC : ChanF -< Fx} {M : freerMonad Fx} (p : {prob R}).
 
 Lemma syn_transmit (sd : (endpoint * endpoint)%type) :
@@ -113,7 +113,7 @@ End transmit_syntax.
 
 Section transmit_hoare.
 Context {R : realType} {msg : Type} {endpoint : eqType} {Fx : effect}.
-Context `{NETWORK endpoint ;; @FlipEff R -<< Fx} {M : freerMonad Fx}.
+Context `{[:: NETWORK endpoint; @FlipEff R] -<< Fx} {M : freerMonad Fx}.
 Context (p : {prob R}) (sd : (endpoint * endpoint)).
 
 Implicit Types qs : queues msg endpoint.
