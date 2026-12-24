@@ -306,6 +306,17 @@ Qed.
 End denote_ind2.
 Arguments denote_ind2 [Fx M N1 N2 handler1 handler2 P] _ _ _ [A] p.
 
+Lemma denote_fusion {F Fx : effect} {MF : freerMonad F} {M : freerMonad Fx}
+    (N : monad) (k : F ~~> M) (h : Fx ~~> N) (A : UU0) (m : MF A) :
+  denote N h A (denote M k A m) =
+  denote N (fun X cmd => denote N h X (k X cmd)) A m.
+Proof.
+apply: (denote_unique N _ (fun X m => denote N h X (denote M k X m))).
+- by move=> X x; rewrite !denote_ret.
+- by move=> X Y m' f; rewrite !denote_bind.
+- by move=> X cmd; rewrite denote_trigger.
+Qed.
+
 Lemma denote_retry_until {Fx : effect} {M : freerMonad Fx} {N : monad}
     (h : Fx ~~> N) {A : UU0} (stop : pred A) (run : M A) fuel :
   denote N h A (retry_until stop run fuel) =
