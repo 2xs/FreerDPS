@@ -182,6 +182,19 @@ Lemma prob_implements_vcomp {R : realType} {Fin Fmid Fx : effect}
     c spec1.
 Proof. by move=> ok1 ok2 T cmd; rewrite -ok1; exact: prob_implements_client. Qed.
 
+(** ** Horizontal Composition *)
+
+(** Two components implementing [spec1] and [spec2] through the same [c]:
+    their sum implements the sum of the specs. *)
+Lemma prob_implements_hcomp {R : realType} {F G Fx : effect}
+    `{HF : @FlipEff R -< Fx} {S : UU0} {M : freerMonad Fx}
+    {N : probSemanticsMonad R S}
+    (compo1 : component (M := M) F Fx) (compo2 : component (M := M) G Fx)
+    (c : prob_contract R Fx S) (spec1 : F ~~> N) (spec2 : G ~~> N) :
+  prob_implements compo1 c spec1 -> prob_implements compo2 c spec2 ->
+  prob_implements (M := M) (hcomp compo1 compo2) c (hcomp spec1 spec2).
+Proof. by move=> ok1 ok2 T [cmd|cmd]; [exact: ok1 | exact: ok2]. Qed.
+
 (** ** Frame Rule *)
 
 (** [c] on [Fx] and [cF] on [F] run each command of [F] the same way.  Then
@@ -364,38 +377,6 @@ Theorem prob_sound (A : UU0) (p : M A) s (Q : A -> S -> Prop) :
   always s (c !~ p : N A) Q.
 Proof. exact/prob_sound_handler/prob_of_contract_compliant. Qed.
 
-(* A component verified both ways: from a state [s0] related to [sin], its
-   event has probability [pr cmd], and with probability 1 the promise of
-   [cin] holds and the states stay related. *)
-Theorem component_works (Fin : effect) (Sin : UU0)
-    (compo : component (M := M) Fin Fx) (cin : contract Fin Sin)
-    (rel : Sin -> S -> Prop) (s0 : S)
-    (event : forall T, Fin T -> pred T) (pr : forall T, Fin T -> {prob R}) :
-  correct_component compo cin c rel ->
-  prob_correct_component (N := N) compo c s0 event pr ->
-  forall sin T (cmd : Fin T), rel sin s0 -> requirement cin sin cmd ->
-  put s0 >> ((c !~ compo T cmd : N T) >>= fun t => get >>= fun s' =>
-    Ret (event T cmd t,
-      `[< promise cin sin cmd t /\ rel (state_update cin sin cmd t) s' >])) =
-  put s0 >> (bcoin (pr T cmd) >>= fun b => Ret (b, true)).
-Proof.
-move=> hoare_ok prob_ok sin T cmd rel0 req.
-have [pre_ok post_ok] := hoare_ok sin s0 rel0 T cmd req.
-have mQ : always s0 (c !~ compo T cmd : N T) (fun t s' =>
-    promise cin sin cmd t /\ rel (state_update cin sin cmd t) s').
-  by apply: prob_sound pre_ok _ => t s'; exact: post_ok.
-rewrite (always_tag (fun t _ b => Ret (event T cmd t, b)) mQ).
-have getK (X : UU0) (m : N X) : get >>= (fun=> m) = m.
-  rewrite -{1}(@get_put_bind S N X m) (@getget S N _ (fun _ s' => put s' >> m)).
-  exact: get_put_bind.
-under [LHS]eq_bind do under eq_bind do rewrite getK.
-transitivity ((put s0 >> ((c !~ compo T cmd : N T) >>= fun t =>
-    Ret (event T cmd t))) >>= fun b => Ret (b, true)).
-  rewrite bindA; bind_ext=> _; rewrite bindA; bind_ext=> t.
-  by rewrite bindretf.
-by rewrite prob_ok bindA.
-Qed.
-
 (* Prob -> Hoare.
 
    [always] is an equation between programs, and the laws alone cannot give
@@ -499,6 +480,41 @@ Proof.
 move=> pre_p pQ a s' post_p.
 have := @always_cont A p s A Ret Q pre_p; rewrite bindmret.
 by move/(_ pQ a s' post_p); exact: always_retP.
+Qed.
+
+(* [compo] works: from a state [s0] related to [sin], the Hoare spec holds
+   in proba (with probability 1, the promise of [cin] holds and the states
+   stay related), and the proba spec holds in Hoare (an event of probability
+   1 holds in every Hoare post). *)
+Definition component_works (Fin : effect) (Sin : UU0)
+    (compo : component (M := M) Fin Fx) (cin : contract Fin Sin)
+    (rel : Sin -> S -> Prop) (s0 : S)
+    (event : forall T, Fin T -> pred T) (pr : forall T, Fin T -> {prob R}) :=
+  forall sin T (cmd : Fin T), rel sin s0 -> requirement cin sin cmd ->
+  always s0 (c !~ compo T cmd : N T) (fun t s' =>
+    promise cin sin cmd t /\ rel (state_update cin sin cmd t) s') /\
+  (pr T cmd = 1%:i01 ->
+    forall t s', post (c |~ compo T cmd) s0 t s' -> event T cmd t).
+
+(* A component verified both ways works. *)
+Theorem correct_component_works (Fin : effect) (Sin : UU0)
+    (compo : component (M := M) Fin Fx) (cin : contract Fin Sin)
+    (rel : Sin -> S -> Prop) (s0 : S)
+    (event : forall T, Fin T -> pred T) (pr : forall T, Fin T -> {prob R}) :
+  correct_component compo cin c rel ->
+  prob_correct_component (N := N) compo c s0 event pr ->
+  component_works compo cin rel s0 event pr.
+Proof.
+move=> hoare_ok prob_ok sin T cmd rel0 req.
+have [pre_ok post_ok] := hoare_ok sin s0 rel0 T cmd req.
+split; first by apply: prob_sound pre_ok _ => t s'; exact: post_ok.
+move=> pr1 t s' post_t.
+apply: (always_retP (s := s') (Q := fun (b : bool) _ => b)).
+suff hm : always s0 ((c !~ compo T cmd : N T) >>= fun t =>
+    Ret (event T cmd t)) (fun b _ => b).
+  exact (always_cont pre_ok hm post_t).
+have := prob_ok T cmd; rewrite pr1 /bcoin choice1 /always -!bindA => ->.
+by rewrite !bindA !bindretf /test /pass; bind_ext=> s1; rewrite asboolT.
 Qed.
 
 End prob_complete.
