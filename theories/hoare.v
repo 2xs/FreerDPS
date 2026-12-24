@@ -533,7 +533,7 @@ Lemma freer_contract_liftl {MF : freerMonad F} (m : MF U) :
 Proof.
 rewrite /freer_to_hoare denote_fusion; congr (denote _ _ U m).
 apply: functional_extensionality_dep=> A; apply: boolp.funext=> cmd.
-rewrite /ptrigger denote_trigger /hoare_of_contract /sharedcontractprod /=.
+rewrite denote_trigger /hoare_of_contract /sharedcontractprod /=.
 rewrite /gen_state_update /gen_requirement /gen_promise /= injK_Some injK_None.
 by apply: hoare_ext=> *; rewrite /= andPT.
 Qed.
@@ -544,7 +544,7 @@ Lemma freer_contract_liftr {MG : freerMonad G} (m : MG U) :
 Proof.
 rewrite /freer_to_hoare denote_fusion; congr (denote _ _ U m).
 apply: functional_extensionality_dep=> A; apply: boolp.funext=> cmd.
-rewrite /ptrigger denote_trigger /hoare_of_contract /sharedcontractprod /=.
+rewrite denote_trigger /hoare_of_contract /sharedcontractprod /=.
 rewrite /gen_state_update /gen_requirement /gen_promise /= injK_Some injK_None.
 by apply: hoare_ext=> *; rewrite /= andTP.
 Qed.
