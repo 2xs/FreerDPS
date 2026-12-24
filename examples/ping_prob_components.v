@@ -194,7 +194,7 @@ Local Abbreviation empty_net := (@empty_queues msg _ : net_state).
 Local Abbreviation ptransmit := prob_monad_ping.transmit.
 Module LossySpecs.
 Section specs.
-Context {N : probDrStateMonad R net_state} (p : {prob R}).
+Context {N : probSemanticsMonad R net_state} (p : {prob R}).
 Local Notation psucc := (p%:num.~%:i01).
 
 Definition spec_client : CLIENT ~~> N :=
@@ -298,7 +298,7 @@ Import LossySpecs PingSemantics.
 
 Section shared_channel.
 Let Hchan : [:: NETWORK agent; FlipEff] -<< Chan := chan_strict.
-Context {N : probDrStateMonad R net_state}.
+Context {N : probSemanticsMonad R net_state}.
 
 Definition lossy_prob_contract :=
   make_prob_contract ping_psem_compliant ping_coin_compliant.
@@ -367,7 +367,7 @@ Lemma put_transmit ns sd :
   (put (drop_last sd ns) <| p |> put ns : N unit).
 Proof.
 rewrite freer_to_prob_bindE to_prob_triggerE h_flip choice_bindDl !bindretf /=.
-rewrite freer_to_prob_retE choice_bindDr !bindmskip to_prob_triggerE h_drop.
+rewrite freer_to_prob_retE put_choice !bindmskip to_prob_triggerE h_drop.
 by rewrite -bindA putgetput bindmskip putput.
 Qed.
 
@@ -421,10 +421,10 @@ Lemma lossy_ping_distribution :
   put empty_net >> exchange_once (M := N) (choose := choice) psucc.
 Proof.
 rewrite lossy_round_denote /round_of !bindA.
-rewrite -bindA putgetput /= choiceC !choice_bindDl !choice_bindDr.
+rewrite -bindA putgetput /= choiceC !choice_bindDl !put_choice.
 rewrite -!bindA putput putgetput putput
   ?(drop_fill_queue, consume_fill_empty, consume_empty_queues, fill_queue_slot).
-rewrite !bindA !bindretf !choice_bindDl !choice_bindDr.
+rewrite !bindA !bindretf !choice_bindDl !put_choice.
 do 2 rewrite -!bindA putput putgetput /= !putput 1?putgetput
   ?(drop_fill_queue, consume_fill_empty, consume_empty_queus, fill_queue_slot).
 rewrite /= !bindA !bindretf -bindA putput
@@ -440,7 +440,7 @@ have := lossy_ping_distribution.
 rewrite freer_to_prob_retry_until !lossy_round_denote.
 set round := round_of _ _ _=> one.
 elim: fuel=> // fuel IH.
-by rewrite -bindA one bindA !choice_bindDl !bindretf /= !choice_bindDr IH.
+by rewrite -bindA one bindA !choice_bindDl !bindretf /= !put_choice IH.
 Qed.
 
 Lemma denote_lossy_ping :
@@ -498,7 +498,7 @@ Qed.
 
 End shared_channel.
 
-Theorem lossy_ping_hoare_and_prob (N : probDrStateMonad R net_state)
+Theorem lossy_ping_hoare_and_prob (N : probSemanticsMonad R net_state)
     (M : freerMonad Proto) (p : {prob R}) :
   correct_component (lossy_ping (M := M) p) (no_contract ping_round)
     lossy_prob_contract (fun _ ns => chan_inv ns /\ ping_inv ns) /\
