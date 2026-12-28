@@ -233,8 +233,8 @@ Lemma dram_trigger_pre {A : Type} (cmd : DRAM A) (view : memory_view)
     (lock : bool) :
   pre (mem_specs |~ (ptrigger cmd : M A)) (view, lock).
 Proof.
-rewrite to_hoare_triggerE /= {1}/gen_requirement /= injK_None.
-by rewrite provided_callerP.
+rewrite to_hoare_triggerE /= {1}/gen_requirement /=.
+by split; [rewrite provided_callerP | exact: distinguished_caller].
 Qed.
 
 Lemma dram_trigger_post {A : Type} (cmd : DRAM A) (view : memory_view)
@@ -242,16 +242,17 @@ Lemma dram_trigger_post {A : Type} (cmd : DRAM A) (view : memory_view)
   post (mem_specs |~ (ptrigger cmd : M A)) (view, lock) x s' ->
   s' = (update_dram_view view cmd x, lock) /\ dram_promise view cmd x.
 Proof.
-rewrite to_hoare_triggerE /= {1}/gen_state_update {1}/gen_promise /= injK_None.
-by rewrite /gen_state_update /gen_promise injK_Some=> -[->].
+rewrite to_hoare_triggerE /= {1}/gen_state_update {1}/gen_promise /=.
+by move=> -[-> [/(conj erefl)/provided_calleeP[-> ?]
+  /(conj erefl)/distinguished_callee ->]].
 Qed.
 
 Lemma vga_trigger_pre {A : Type} (cmd : VGA A) (view : memory_view)
     (lock : bool) :
   pre (mem_specs |~ (ptrigger cmd : M A)) (view, lock).
 Proof.
-rewrite to_hoare_triggerE /= {1}/gen_requirement /= injK_None.
-exact: distinguished_caller.
+rewrite to_hoare_triggerE /= {1}/gen_requirement /=.
+by split; exact: distinguished_caller.
 Qed.
 
 Lemma vga_trigger_post {A : Type} (cmd : VGA A) (view : memory_view)
@@ -259,14 +260,16 @@ Lemma vga_trigger_post {A : Type} (cmd : VGA A) (view : memory_view)
   post (mem_specs |~ (ptrigger cmd : M A)) (view, lock) x s' ->
   s' = (view, lock).
 Proof.
-rewrite to_hoare_triggerE /= {1}/gen_state_update {1}/gen_promise /= injK_None.
-by rewrite /gen_state_update /gen_promise injK_None=> -[->].
+rewrite to_hoare_triggerE /= {1}/gen_state_update {1}/gen_promise /=.
+by move=> -[-> [/(conj erefl)/distinguished_callee ->
+  /(conj erefl)/distinguished_callee ->]].
 Qed.
 
 Lemma get_lock_pre (view : memory_view) (lock : bool) :
   pre (mem_specs |~ (iget : M bool)) (view, lock).
 Proof.
-by rewrite to_hoare_triggerE /= {1}/gen_requirement /= injK_Some.
+rewrite to_hoare_triggerE /= {1}/gen_requirement /=.
+by split; [exact: distinguished_caller | rewrite provided_callerP].
 Qed.
 
 Lemma get_lock_post (view : memory_view) (lock reg : bool)
@@ -274,8 +277,9 @@ Lemma get_lock_post (view : memory_view) (lock reg : bool)
   post (mem_specs |~ (iget : M bool)) (view, lock) reg s' ->
   reg = lock /\ s' = (view, lock).
 Proof.
-rewrite to_hoare_triggerE /= {1}/gen_state_update {1}/gen_promise /= injK_Some.
-by move=> -[-> <-].
+rewrite to_hoare_triggerE /= {1}/gen_state_update {1}/gen_promise /=.
+by move=> -[-> [/(conj erefl)/distinguished_callee ->
+  /(conj erefl)/provided_calleeP[-> <-]]].
 Qed.
 
 Lemma memory_controller_correct_component :
