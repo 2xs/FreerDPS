@@ -416,8 +416,6 @@ End RetryFacts.
 
 End GenericToHoareSection.
 
-(** A client program run on top of a component, seen through the lower
-    contract, is the client denoted with the component's Hoare view. *)
 Lemma freer_to_hoare_component {Fin Fx F : effect} `{F -<? Fx}
     {MI : freerMonad Fin} {M : freerMonad Fx} {S : Type} (c : contract F S)
     (compo : Fin ~~> M) (A : UU0) (p : MI A) :
@@ -451,6 +449,7 @@ Proof. by rewrite to_hoare_triggerE /= provided_calleeP. Qed.
 End contract_trigger_helpers.
 
 (* Frame rule machinery *)
+(* TODO: DELETE ME PLEASE*)
 Module frame_rule.
 Module Export SyntaxFreer.
 
@@ -475,6 +474,7 @@ Abbreviation freerSem := fSem.
 End SyntaxFreer.
 
 (** A witness records that a program uses only one of the two effects. *)
+(* TODO: Delete me please *)
 Section split_effects.
 Context {Fx F : effect} `{F -< Fx}.
 Context {M : freerMonad Fx} {A : UU0}.
@@ -496,13 +496,13 @@ have dist j : i != j ->
     @prj _ _ (@may_prov _ _ (sp_prov sp j)) _ (@inj _ _ (sp_prov sp i) _ cmd)
     = None.
   by move=> ij; have D := sp_dist sp i j ij; exact: injK_None.
-have E s := shared_rec_inj cs (fun j => @may_prov _ _ (sp_prov sp j))
-  i (sp_prov sp i) X cmd (injK_Some cmd) dist s.
+have [Hu Hr Hp] := shared_rec_inj cs _ i _ X cmd (injK_Some cmd) dist.
 rewrite /hoare_of_contract /gen_requirement /gen_state_update /gen_promise /=.
-apply: hoare_ext=> [s|s x s'] /=; first by have [_ -> _] := E s.
-by have [-> _ ->] := E s.
+by apply: hoare_ext=> [s|s x s'] /=; rewrite ?Hu ?Hr ?Hp.
 Qed.
 
+(* solves things like : *)
+(* c1 -^- c2 |~ p = c1 |~ p *)
 Lemma freer_shared_lift {M : freerMonad Fx}
     {MF : freerMonad (nth eempty Fs i)} {U : UU0} (m : MF U) :
   (shared cs |~
@@ -516,6 +516,7 @@ Qed.
 
 End shared_member.
 
+(* TODO: Delete me please *)
 Section contract_correspondance.
 Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}
   {T : Type} {U : UU0} (cf : contract F T) (cg : contract G T).
@@ -552,9 +553,6 @@ Qed.
 
 End contract_correspondance.
 
-(** The same, for a program over [F] (resp. [G]) lifted into [Fx]: the
-    shared contract is replaced by [cf] (resp. [cg]) on the program
-    itself. *)
 Section contract_lift.
 Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}
   {T : Type} {U : UU0} (cf : contract F T) (cg : contract G T).
@@ -570,6 +568,8 @@ Lemma freer_contract_liftr {MG : freerMonad G} (m : MG U) :
 Proof. exact: (freer_shared_lift (cf -^- cg) (i := @Ordinal 2 1 isT)). Qed.
 
 End contract_lift.
+
+(* TODO: Delete me please *)
 Section syntax_inclusion.
 Context {Fx F G : effect} `{F -< G} `{G -< Fx}.
 Context {M : freerMonad Fx} {A : Type}.
@@ -589,17 +589,18 @@ elim: syntax=>
 - by exists (frTrigger (inj cmd)).
 Qed.
 End syntax_inclusion.
+
 Section lift_shared_contract.
 Context {Fx Fg F G : effect} `{[:: F; G] -<< Fg} `{Fg -< Fx}.
 Context {M : freerMonad Fx} {T : Type} {U : Type}.
 Variables (cf : contract F T) (cg : contract G T).
 
+(* allows to go through an effect indirection *)
 Lemma freer_contract_prodT (m : M U) :
   ((cf -^- cg : contract Fg T) |~ m) =
   ((cf -^- cg : contract Fx T) |~ m).
 Proof.
-rewrite /freer_to_hoare.
-congr (denote _ _ U m).
+rewrite /freer_to_hoare; congr (denote _ _ U m).
 apply: functional_extensionality_dep=> A.
 apply: boolp.funext=> cmd.
 rewrite /hoare_of_contract /gen_requirement /gen_state_update /gen_promise /=.

@@ -172,21 +172,20 @@ Lemma shared_rec_inj {Fs} (cs : contracts S Fs) mp (i : 'I_(size Fs))
     (p : nth eempty Fs i -< Fx) X (cmd : nth eempty Fs i X) :
   @prj _ _ (mp i) _ (@inj _ _ p _ cmd) = Some cmd ->
   (forall j, i != j -> @prj _ _ (mp j) _ (@inj _ _ p _ cmd) = None) ->
-  forall s,
-  [/\ forall t, state_update (shared_rec cs mp) s (inj cmd) t =
-                state_update (cnth cs i) s cmd t,
-      requirement (shared_rec cs mp) s (inj cmd) =
-        requirement (cnth cs i) s cmd &
-      forall t, promise (shared_rec cs mp) s (inj cmd) t =
-                promise (cnth cs i) s cmd t].
+  [/\ forall s t, state_update (shared_rec cs mp) s (inj cmd) t =
+                  state_update (cnth cs i) s cmd t,
+      forall s, requirement (shared_rec cs mp) s (inj cmd) =
+                requirement (cnth cs i) s cmd &
+      forall s t, promise (shared_rec cs mp) s (inj cmd) t =
+                  promise (cnth cs i) s cmd t].
 Proof.
-elim: cs mp i p cmd=> [|F Fs' c cs IH] mp [[|i] Hi] //= p cmd H1 H2 s.
+elim: cs mp i p cmd=> [|F Fs' c cs IH] mp [[|i] Hi] //= p cmd H1 H2.
   by rewrite (bool_irrelevance Hi isT) in H1; rewrite H1.
 rewrite (H2 (@Ordinal (size (F :: Fs')) 0 isT)) //.
 have Hn (j : 'I_(size Fs')) : @Ordinal _ i Hi != j ->
     @prj _ _ (mp_tail mp j) _ (@inj _ _ p _ cmd) = None.
   by case: j=> k Hk ij; exact (H2 (@Ordinal (size (F :: Fs')) k.+1 Hk) ij).
-exact: IH (mp_tail mp) (@Ordinal _ i Hi) p cmd H1 Hn s.
+exact: IH (mp_tail mp) (@Ordinal _ i Hi) p cmd H1 Hn.
 Qed.
 
 End shared_contract.
