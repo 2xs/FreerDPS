@@ -129,9 +129,6 @@ Arguments freer_to_prob {R Fx _ S M N} c {U} : rename, simpl never.
 
 Notation "c !~ p" := (freer_to_prob c p) (at level 60, no associativity).
 
-(** A client program run on top of a component, seen through the
-    probabilistic contract, is the client denoted with the component's
-    probabilistic view. *)
 Lemma freer_to_prob_component {R : realType} {Fin Fx : effect}
     `{HF : @FlipEff R -< Fx} {S : UU0} {MI : freerMonad Fin}
     {M : freerMonad Fx} {N : probDrStateMonad R S} (c : prob_contract R Fx S)
