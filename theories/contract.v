@@ -176,20 +176,6 @@ Fixpoint shared_rec {Fs : seq effect} (cs : contracts S Fs)
         (shared_rec cs (mp_tail mp))
   end.
 
-(** A command no member projects leaves the witness unchanged. *)
-Lemma shared_rec_none {Fs} (cs : contracts S Fs) mp X (cmd : Fx X) :
-  (forall j, @prj _ _ (mp j) _ cmd = None) ->
-  forall s, [/\ forall t, state_update (shared_rec cs mp) s cmd t = s,
-               requirement (shared_rec cs mp) s cmd &
-               forall t, promise (shared_rec cs mp) s cmd t].
-Proof.
-elim: cs mp=> [|F Fs' c cs IH] mp Hn s; first by [].
-rewrite /= Hn.
-have Hn' (j : 'I_(size Fs')) : @prj _ _ (mp_tail mp j) _ cmd = None.
-  by case: j=> k Hk; exact (Hn (@Ordinal (size (F :: Fs')) k.+1 Hk)).
-exact: IH.
-Qed.
-
 (** A command of the member [i] is handled by the contract of [i]. *)
 Lemma shared_rec_inj {Fs} (cs : contracts S Fs) mp (i : 'I_(size Fs))
     (p : nth eempty Fs i -< Fx) X (cmd : nth eempty Fs i X) :
