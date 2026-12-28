@@ -51,7 +51,7 @@ Context `{Hproto : [:: Apis; Chan] -<< ProtoF}.
 Context {M : freerMonad ProtoF} (p : {prob R}).
 
 Definition lossy_contract : contract ProtoF net_state :=
-  (client_c ^ server_c) ^ channel_c.
+  (client_c -^- server_c) -^- channel_c.
 
 Local Abbreviation cl := (lossy_client (M := M) p).
 Local Abbreviation sv := (lossy_server (M := M) p).

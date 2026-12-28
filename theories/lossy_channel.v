@@ -53,7 +53,7 @@ Definition network_c : contract NETWORK queues :=
 
 Definition channel_c {ChanF : effect} `{[:: NETWORK; FlipEff] -<< ChanF} :
     contract ChanF queues :=
-  network_c ^ flip_c.
+  network_c -^- flip_c.
 
 Section channel_inv.
 Variable may_send : (endpoint * endpoint)%type -> msg -> bool.

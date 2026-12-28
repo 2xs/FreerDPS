@@ -228,6 +228,6 @@ Context `{t : [:: F; G; H] -<< Fx} {M : freerMonad Fx} {MF : freerMonad F}.
 Context {T : Type} {U : UU0} (cf : contract F T) (ch : contract H T).
 
 Goal forall m : MF U,
-  ((cf ^ ch : contract Fx T) |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) = (cf |~ m).
+  ((cf -^- ch : contract Fx T) |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) = (cf |~ m).
 Proof. exact: freer_contract_liftl. Qed.
 End coherence.

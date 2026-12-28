@@ -225,7 +225,7 @@ Context {Fx : effect} {mem : [:: DRAM; STORE bool; VGA] -<< Fx}.
 Context {M : freerMonad Fx}.
 
 Local Abbreviation mem_specs :=
-  (dram_specs * store_specs bool : contract Fx (memory_view * bool)).
+  (dram_specs -*- store_specs bool : contract Fx (memory_view * bool)).
 
 (** Each primitive, one at a time. *)
 

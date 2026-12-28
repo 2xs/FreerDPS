@@ -219,14 +219,14 @@ Definition shared {Fx : effect} {Fs : seq effect} `{sp : Fs -<< Fx}
   shared_rec cs (fun i => @may_prov _ _ (sp_prov sp i)).
 Arguments shared {Fx Fs sp S} cs.
 
-(** [c1 ^ c2 ^ c3] lists the members of a strict composite; the last
+(** [c1 -^- c2 -^- c3] lists the members of a strict composite; the last
     one, and the whole list, are coerced. *)
 Definition csingle {F : effect} {S : Type} (c : contract F S)
   : contracts S [:: F] := ccons c cnil.
 Coercion csingle : contract >-> contracts.
 Coercion shared : contracts >-> contract.
 
-Infix "^" := ccons : contract_scope.
+Infix "-^-" := ccons (at level 20, right associativity) : contract_scope.
 
 (** The product composition gives each member its own witness.
     [pcontracts Fs W] lists the members, built from the left: [W] is the
@@ -286,12 +286,12 @@ Definition contractprod {Fx : effect} {Fs : seq effect} `{sp : Fs -<< Fx}
   prod_rec cs (fun i => @may_prov _ _ (sp_prov sp i)).
 Arguments contractprod {Fx Fs sp W} cs.
 
-(** [c1 * c2 * c3] has witness [W1 * W2 * W3]; the first member, and
+(** [c1 -*- c2 -*- c3] has witness [W1 * W2 * W3]; the first member, and
     the whole list, are coerced. *)
 Coercion psingle : contract >-> pcontracts.
 Coercion contractprod : pcontracts >-> contract.
 
-Infix "*" := psnoc : contract_scope.
+Infix "-*-" := psnoc (at level 21, left associativity) : contract_scope.
 (** * Contract By Example *)
 
 (** Finally, and as an example, we define a contract for the effect

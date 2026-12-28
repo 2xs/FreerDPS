@@ -521,7 +521,7 @@ Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}
   {T : Type} {U : UU0} (cf : contract F T) (cg : contract G T).
 
 Lemma freer_contract_left (m : M U) :
-  providesOnlyF (F:=F) m -> (cf ^ cg |~ m) = (cf |~ m).
+  providesOnlyF (F:=F) m -> (cf -^- cg |~ m) = (cf |~ m).
 Proof.
 rewrite /freer_to_hoare.
 case=> syntax; elim: syntax m=>
@@ -530,13 +530,13 @@ case=> syntax; elim: syntax m=>
 - rewrite !denote_bind.
   under eq_bind=> x do rewrite !compE (IHsuffix x) //=.
   by rewrite IHprefix.
-- rewrite !denote_trigger (shared_injE (cf ^ cg) (i := @Ordinal 2 0 isT)).
+- rewrite !denote_trigger (shared_injE (cf -^- cg) (i := @Ordinal 2 0 isT)).
   by rewrite /hoare_of_contract /gen_requirement /gen_state_update
     /gen_promise /= !injK_Some.
 Qed.
 
 Lemma freer_contract_right (m : M U) :
-  providesOnlyF (F:=G) m -> (cf ^ cg |~ m) = (cg |~ m).
+  providesOnlyF (F:=G) m -> (cf -^- cg |~ m) = (cg |~ m).
 Proof.
 rewrite /freer_to_hoare.
 case=> syntax; elim: syntax m=>
@@ -545,7 +545,7 @@ case=> syntax; elim: syntax m=>
 - rewrite !denote_bind.
   under eq_bind=> x do rewrite !compE (IHsuffix x) //=.
   by rewrite IHprefix.
-- rewrite !denote_trigger (shared_injE (cf ^ cg) (i := @Ordinal 2 1 isT)).
+- rewrite !denote_trigger (shared_injE (cf -^- cg) (i := @Ordinal 2 1 isT)).
   by rewrite /hoare_of_contract /gen_requirement /gen_state_update
     /gen_promise /= !injK_Some.
 Qed.
@@ -560,14 +560,14 @@ Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}
   {T : Type} {U : UU0} (cf : contract F T) (cg : contract G T).
 
 Lemma freer_contract_liftl {MF : freerMonad F} (m : MF U) :
-  (cf ^ cg |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) =
+  (cf -^- cg |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) =
   (cf |~ m).
-Proof. exact: (freer_shared_lift (cf ^ cg) (i := @Ordinal 2 0 isT)). Qed.
+Proof. exact: (freer_shared_lift (cf -^- cg) (i := @Ordinal 2 0 isT)). Qed.
 
 Lemma freer_contract_liftr {MG : freerMonad G} (m : MG U) :
-  (cf ^ cg |~ denote M (fun X (cmd : G X) => ptrigger cmd) U m) =
+  (cf -^- cg |~ denote M (fun X (cmd : G X) => ptrigger cmd) U m) =
   (cg |~ m).
-Proof. exact: (freer_shared_lift (cf ^ cg) (i := @Ordinal 2 1 isT)). Qed.
+Proof. exact: (freer_shared_lift (cf -^- cg) (i := @Ordinal 2 1 isT)). Qed.
 
 End contract_lift.
 Section syntax_inclusion.
@@ -595,8 +595,8 @@ Context {M : freerMonad Fx} {T : Type} {U : Type}.
 Variables (cf : contract F T) (cg : contract G T).
 
 Lemma freer_contract_prodT (m : M U) :
-  ((cf ^ cg : contract Fg T) |~ m) =
-  ((cf ^ cg : contract Fx T) |~ m).
+  ((cf -^- cg : contract Fg T) |~ m) =
+  ((cf -^- cg : contract Fx T) |~ m).
 Proof.
 rewrite /freer_to_hoare.
 congr (denote _ _ U m).
@@ -616,7 +616,7 @@ Lemma shared_preserves_invariant :
   (forall X (cmd : F X), preserves_invariant inv (hoare_of_contract cf cmd)) ->
   (forall X (cmd : E X), preserves_invariant inv (hoare_of_contract ce cmd)) ->
   forall X (cmd : Fx X),
-    preserves_invariant inv (hoare_of_contract (cf ^ ce) cmd).
+    preserves_invariant inv (hoare_of_contract (cf -^- ce) cmd).
 Proof.
 move=> cf_ok ce_ok X cmd s x s' /=.
 rewrite /hoare_of_contract /gen_requirement /gen_state_update /gen_promise /=.
