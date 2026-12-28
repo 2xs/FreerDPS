@@ -262,13 +262,10 @@ Instance distinguish_provideT
       (@provideT FX Fx G pg outer).(may_prov).
 Proof. by constructor=> A cmd /=; rewrite !injK_Some injK_None. Defined.
 
-(** * Strict Composites *)
-
 Inductive eempty : effect := .
 
 (** [Fs -<< Fx]: [Fx] provides every effect of the list [Fs], and any two
-    of them are distinguished.  Members are indexed by ['I_(size Fs)];
-    [eempty] is only the default value of [nth]. *)
+    of them are distinguished. *)
 Class StrictProvide (Fx : effect) (Fs : seq effect) : Type := {
   sp_prov : forall i : 'I_(size Fs), nth eempty Fs i -< Fx ;
   sp_dist : forall i j : 'I_(size Fs), i != j ->
@@ -282,10 +279,11 @@ Notation "Fs -<< Fx" := (StrictProvide Fx Fs)
 
 #[global] Hint Mode StrictProvide - - : typeclass_instances.
 
+(* nothing to say, we have no effect provided *)
 Definition sp_nil (Fx : effect) : [::] -<< Fx :=
   @Build_StrictProvide Fx [::]
-    (fun i => False_rect _ (Bool.diff_false_true (ltn_ord i)))
-    (fun i => False_rect _ (Bool.diff_false_true (ltn_ord i))).
+    (fun i => False_rect _ (notF (ltn_ord i)))
+    (fun i => False_rect _ (notF (ltn_ord i))).
 
 Definition sp_cons {Fx F : effect} {Fs : seq effect} (pF : F -< Fx)
     (sp : Fs -<< Fx)
@@ -295,7 +293,7 @@ Definition sp_cons {Fx F : effect} {Fs : seq effect} (pF : F -< Fx)
                       pF.(may_prov)) :
     (F :: Fs) -<< Fx.
 Proof.
-refine (@Build_StrictProvide Fx (F :: Fs)
+apply: (@Build_StrictProvide Fx (F :: Fs)
   (fun i => match i return nth eempty (F :: Fs) i -< Fx with
             | Ordinal 0 _ => pF
             | Ordinal i'.+1 Hi => sp_prov sp (Ordinal (Hi : i' < size Fs))
@@ -313,12 +311,14 @@ Context {FX : effect} {Fs : seq effect} (sp : Fs -<< FX).
 Context (i j : 'I_(size Fs)).
 Context (ij : i != j).
 
+Let D := sp_dist sp i j ij.
+#[local] Existing Instance D.
+
 Lemma sp_distTT {F G : effect} (pf : F -< nth eempty Fs i)
     (pg : G -< nth eempty Fs j) :
   @Distinguish FX F G (@provideT FX _ F pf (sp_prov sp i))
     (@provideT FX _ G pg (sp_prov sp j)).(may_prov).
 Proof.
-have D := sp_dist sp i j ij.
 by constructor=> A cmd /=; rewrite injK_None.
 Qed.
 
@@ -326,7 +326,6 @@ Lemma sp_distDT {G : effect} (pg : G -< nth eempty Fs j) :
   @Distinguish FX (nth eempty Fs i) G (sp_prov sp i)
     (@provideT FX _ G pg (sp_prov sp j)).(may_prov).
 Proof.
-have D := sp_dist sp i j ij.
 by constructor=> A cmd /=; rewrite injK_None.
 Qed.
 
@@ -334,7 +333,6 @@ Lemma sp_distTD {F : effect} (pf : F -< nth eempty Fs i) :
   @Distinguish FX F (nth eempty Fs j) (@provideT FX _ F pf (sp_prov sp i))
     (sp_prov sp j).(may_prov).
 Proof.
-have D := sp_dist sp i j ij.
 by constructor=> A cmd /=; rewrite injK_None.
 Qed.
 
