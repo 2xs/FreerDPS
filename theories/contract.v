@@ -89,12 +89,6 @@ Definition forbid_specs (F : effect) : contract F unit :=
 
 (** * Composing Contracts *)
 
-(** As we compose effs and operational semantics, we can easily compose
-    contracts together. Given the members [Fs] of a strict composite
-    [Fs -<< Fx], if we can reason about them independently (e.g., the
-    caller obligations of one member do not vary when we use another),
-    then a contract for each member gives a contract for [Fx]. *)
-
 Definition gen_state_update {Fx F : effect} `{F -<? Fx}
     {S T : Type} (c : contract F S)
     (s : S) (cmd : Fx T) (t : T)
@@ -114,9 +108,6 @@ Definition gen_promise [Fx F] `{F -<? Fx}
   : Prop :=
   if prj cmd is Some cmd then promise c s cmd t else True.
 
-(** The first composition operator shares the witness state among the
-    members of a strict composite [Fs -<< Fx].  Each member keeps a contract over its own effect; [contracts S Fs]
-    lists them, in the order of [Fs]. *)
 Inductive contracts (S : Type) : seq effect -> Type :=
 | cnil : contracts S [::]
 | ccons {F : effect} {Fs : seq effect} :
@@ -205,8 +196,6 @@ Definition shared {Fx : effect} {Fs : seq effect} `{sp : Fs -<< Fx}
   shared_rec cs (fun i => @may_prov _ _ (sp_prov sp i)).
 Arguments shared {Fx Fs sp S} cs.
 
-(** [c1 -^- c2 -^- c3] lists the members of a strict composite; the last
-    one, and the whole list, are coerced. *)
 Definition csingle {F : effect} {S : Type} (c : contract F S)
   : contracts S [:: F] := ccons c cnil.
 Coercion csingle : contract >-> contracts.
@@ -214,7 +203,6 @@ Coercion shared : contracts >-> contract.
 
 Infix "-^-" := ccons (at level 20, right associativity) : contract_scope.
 
-(** The product composition gives each member its own witness. *)
 Definition contractprod {Fx F E : effect} `{F -< Fx, E -< Fx}
     {ΩF ΩE : Type}
     (ci : contract F ΩF) (cj : contract E ΩE)
