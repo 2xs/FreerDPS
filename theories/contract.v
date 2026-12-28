@@ -10,7 +10,7 @@
     be used, and what to expect the result computed by “correct” operational
     semantics (according to a certain definition of “correct”). *)
 
-From mathcomp Require Import ssreflect ssrfun seq.
+From mathcomp Require Import ssreflect ssrfun ssrbool eqtype ssrnat seq fintype.
 From FreerDPS Require Import init monae_extra effect freer mathcomp_extra.
 From HB Require Import structures.
 
@@ -90,11 +90,10 @@ Definition forbid_specs (F : effect) : contract F unit :=
 (** * Composing Contracts *)
 
 (** As we compose effs and operational semantics, we can easily compose
-    contracts together, by means of the [contractprod] operator. Given [F] and [E]
-    two effs, if we can reason about [F] and [E] independently (e.g., the
-    caller obligations of [E] do not vary when we use [F]), then we can compose
-    [ci : contract F ΩF] and [cj : contract E ΩE], such that [contractprod ci cj] in a
-    contract for [F + E]. *)
+    contracts together. Given the members [Fs] of a strict composite
+    [Fs -<< Fx], if we can reason about them independently (e.g., the
+    caller obligations of one member do not vary when we use another),
+    then a contract for each member gives a contract for [Fx]. *)
 
 Definition gen_state_update {Fx F : effect} `{F -<? Fx}
     {S T : Type} (c : contract F S)
@@ -115,45 +114,184 @@ Definition gen_promise [Fx F] `{F -<? Fx}
   : Prop :=
   if prj cmd is Some cmd then promise c s cmd t else True.
 
-Definition contractprod {Fx F E : effect} `{F -< Fx, E -< Fx}
-    {ΩF ΩE : Type}
-    (ci : contract F ΩF) (cj : contract E ΩE)
-  : contract Fx (ΩF * ΩE) :=
-  {| state_update := fun (s : ΩF * ΩE) (T : Type) (cmd : Fx T) (t : T) =>
-                    (gen_state_update ci (fst s) cmd t,
-                     gen_state_update cj (snd s) cmd t)
-  ;  requirement := fun (s : ΩF * ΩE) (T : Type) (cmd : Fx T) =>
-                       gen_requirement ci (fst s) cmd /\
-                       gen_requirement cj (snd s) cmd
-  ;  promise := fun (s : ΩF * ΩE) (T : Type) (cmd : Fx T) (t : T) =>
-                   gen_promise ci (fst s) cmd t /\ gen_promise cj (snd s) cmd t
-  |}.
+(** The first composition operator shares the witness state among the
+    members of a strict composite [Fs -<< Fx].  Each member keeps a contract over its own effect; [contracts S Fs]
+    lists them, in the order of [Fs]. *)
+Inductive contracts (S : Type) : seq effect -> Type :=
+| cnil : contracts S [::]
+| ccons {F : effect} {Fs : seq effect} :
+    contract F S -> contracts S Fs -> contracts S (F :: Fs).
+Arguments cnil {S}.
+Arguments ccons {S F Fs} _ _.
+Bind Scope contract_scope with contracts.
 
-Infix "-*-" := contractprod (at level 20) : contract_scope .
+(** The contract at position [n]; past the end, a contract over [eempty]. *)
+Fixpoint cnth {S : Type} {Fs : seq effect} (cs : contracts S Fs) (n : nat)
+  : contract (nth eempty Fs n) S :=
+  match cs in contracts _ Fs return contract (nth eempty Fs n) S with
+  | cnil => make_contract const_witness no_requirement no_promise
+  | @ccons _ F Fs c cs =>
+      match n return contract (nth eempty (F :: Fs) n) S with
+      | 0%N => c
+      | n'.+1%N => cnth cs n'
+      end
+  end.
 
-(** We also introduce a second composition operator which shares the
-    witness state among its two operands. *)
-Definition sharedcontractprod {Fx F E : effect} `{[:: F; E] -<< Fx}
-    {S : Type} (ci : contract F S) (cj : contract E S)
-  : contract Fx S :=
-  {|
-  state_update :=
-    fun (s : S) (T : Type) (cmd : Fx T) (t : T) =>
-      (* we need to check [F] before [E] because [sharedcontractprod]
-         will be right associative *)
-      match prj (F:=F) cmd with
-      | Some cmd => state_update ci s cmd t
-      | _ => if prj (F:=E) cmd is Some cmd then state_update cj s cmd t else s
-      end;
-  requirement :=
-    fun (s : S) (T : Type) (cmd : Fx T) =>
-      gen_requirement ci s cmd /\ gen_requirement cj s cmd;
-  promise :=
-    fun (s : S) (T : Type) (cmd : Fx T) (t : T) =>
-      gen_promise ci s cmd t /\ gen_promise cj s cmd t
-  |}.
+Section shared_contract.
+Context {Fx : effect} {S : Type}.
 
-Infix "-^-" := sharedcontractprod (at level 20, right associativity) : contract_scope.
+Definition shared_nil : contract Fx S :=
+  make_contract const_witness no_requirement no_promise.
+
+(** [c] handles the commands that [mF] projects, [r] the others. *)
+Definition shared_cons {F : effect} (mF : F -<? Fx) (c : contract F S)
+    (r : contract Fx S) : contract Fx S :=
+  {| state_update := fun (s : S) (T : Type) (cmd : Fx T) (t : T) =>
+       if @prj _ _ mF _ cmd is Some cmd' then state_update c s cmd' t
+       else state_update r s cmd t ;
+     requirement := fun (s : S) (T : Type) (cmd : Fx T) =>
+       if @prj _ _ mF _ cmd is Some cmd' then requirement c s cmd'
+       else requirement r s cmd ;
+     promise := fun (s : S) (T : Type) (cmd : Fx T) (t : T) =>
+       if @prj _ _ mF _ cmd is Some cmd' then promise c s cmd' t
+       else promise r s cmd t |}.
+
+(** The projections of the members after the first one. *)
+Definition mp_tail {F : effect} {Fs : seq effect}
+    (mp : forall i : 'I_(size (F :: Fs)), nth eempty (F :: Fs) i -<? Fx)
+  : forall i : 'I_(size Fs), nth eempty Fs i -<? Fx :=
+  fun i => match i as i0 return nth eempty Fs i0 -<? Fx with
+           | Ordinal k Hk => mp (@Ordinal (size (F :: Fs)) k.+1 Hk)
+           end.
+Arguments mp_tail {F Fs} mp i /.
+
+Fixpoint shared_rec {Fs : seq effect} (cs : contracts S Fs)
+  : (forall i : 'I_(size Fs), nth eempty Fs i -<? Fx) -> contract Fx S :=
+  match cs in contracts _ Fs
+    return (forall i : 'I_(size Fs), nth eempty Fs i -<? Fx) -> contract Fx S
+  with
+  | cnil => fun _ => shared_nil
+  | @ccons _ F Fs c cs => fun mp =>
+      shared_cons (mp (@Ordinal (size (F :: Fs)) 0 isT)) c
+        (shared_rec cs (mp_tail mp))
+  end.
+
+(** A command no member projects leaves the witness unchanged. *)
+Lemma shared_rec_none {Fs} (cs : contracts S Fs) mp X (cmd : Fx X) :
+  (forall j, @prj _ _ (mp j) _ cmd = None) ->
+  forall s, [/\ forall t, state_update (shared_rec cs mp) s cmd t = s,
+               requirement (shared_rec cs mp) s cmd &
+               forall t, promise (shared_rec cs mp) s cmd t].
+Proof.
+elim: cs mp=> [|F Fs' c cs IH] mp Hn s; first by [].
+rewrite /= Hn.
+have Hn' (j : 'I_(size Fs')) : @prj _ _ (mp_tail mp j) _ cmd = None.
+  by case: j=> k Hk; exact (Hn (@Ordinal (size (F :: Fs')) k.+1 Hk)).
+exact: IH.
+Qed.
+
+(** A command of the member [i] is handled by the contract of [i]. *)
+Lemma shared_rec_inj {Fs} (cs : contracts S Fs) mp (i : 'I_(size Fs))
+    (p : nth eempty Fs i -< Fx) X (cmd : nth eempty Fs i X) :
+  @prj _ _ (mp i) _ (@inj _ _ p _ cmd) = Some cmd ->
+  (forall j, i != j -> @prj _ _ (mp j) _ (@inj _ _ p _ cmd) = None) ->
+  forall s,
+  [/\ forall t, state_update (shared_rec cs mp) s (inj cmd) t =
+                state_update (cnth cs i) s cmd t,
+      requirement (shared_rec cs mp) s (inj cmd) =
+        requirement (cnth cs i) s cmd &
+      forall t, promise (shared_rec cs mp) s (inj cmd) t =
+                promise (cnth cs i) s cmd t].
+Proof.
+elim: cs mp i p cmd=> [|F Fs' c cs IH] mp [[|i] Hi] //= p cmd H1 H2 s.
+  by rewrite (bool_irrelevance Hi isT) in H1; rewrite H1.
+rewrite (H2 (@Ordinal (size (F :: Fs')) 0 isT)) //.
+have Hn (j : 'I_(size Fs')) : @Ordinal _ i Hi != j ->
+    @prj _ _ (mp_tail mp j) _ (@inj _ _ p _ cmd) = None.
+  by case: j=> k Hk ij; exact (H2 (@Ordinal (size (F :: Fs')) k.+1 Hk) ij).
+exact: IH (mp_tail mp) (@Ordinal _ i Hi) p cmd H1 Hn s.
+Qed.
+
+End shared_contract.
+
+Definition shared {Fx : effect} {Fs : seq effect} `{sp : Fs -<< Fx}
+    {S : Type} (cs : contracts S Fs) : contract Fx S :=
+  shared_rec cs (fun i => @may_prov _ _ (sp_prov sp i)).
+Arguments shared {Fx Fs sp S} cs.
+
+(** [c1 ^ c2 ^ c3] lists the members of a strict composite; the last
+    one, and the whole list, are coerced. *)
+Definition csingle {F : effect} {S : Type} (c : contract F S)
+  : contracts S [:: F] := ccons c cnil.
+Coercion csingle : contract >-> contracts.
+Coercion shared : contracts >-> contract.
+
+Infix "^" := ccons : contract_scope.
+
+(** The product composition gives each member its own witness.
+    [pcontracts Fs W] lists the members, built from the left: [W] is the
+    product of their witnesses, nested to the left, and [Fs] lists their
+    effects in reverse order (the last member added comes first). *)
+Inductive pcontracts : seq effect -> Type -> Type :=
+| psingle {F : effect} {W : Type} : contract F W -> pcontracts [:: F] W
+| psnoc {Fs : seq effect} {W : Type} {F : effect} {T : Type} :
+    pcontracts Fs W -> contract F T -> pcontracts (F :: Fs) (W * T).
+Arguments psingle {F W} _.
+Arguments psnoc {Fs W F T} _ _.
+Bind Scope contract_scope with pcontracts.
+
+Section product_contract.
+Context {Fx : effect}.
+
+(** A contract over a member, read on the whole composite. *)
+Definition gen_contract {F : effect} (mF : F -<? Fx) {W : Type}
+    (c : contract F W) : contract Fx W :=
+  make_contract
+    (fun (s : W) (U : Type) (cmd : Fx U) (t : U) =>
+       @gen_state_update _ _ mF _ _ c s cmd t)
+    (fun (s : W) (U : Type) (cmd : Fx U) =>
+       @gen_requirement _ _ mF _ _ c s cmd)
+    (fun (s : W) (U : Type) (cmd : Fx U) (t : U) =>
+       @gen_promise _ _ mF _ _ c s cmd t).
+
+(** [c] handles the commands that [mF] projects, on the second component
+    of the witness; [r] the others, on the first component. *)
+Definition prod_snoc {F : effect} {W T : Type} (r : contract Fx W)
+    (mF : F -<? Fx) (c : contract F T) : contract Fx (W * T) :=
+  {| state_update := fun (s : W * T) (U : Type) (cmd : Fx U) (t : U) =>
+       if @prj _ _ mF _ cmd is Some cmd' then (s.1, state_update c s.2 cmd' t)
+       else (state_update r s.1 cmd t, s.2) ;
+     requirement := fun (s : W * T) (U : Type) (cmd : Fx U) =>
+       if @prj _ _ mF _ cmd is Some cmd' then requirement c s.2 cmd'
+       else requirement r s.1 cmd ;
+     promise := fun (s : W * T) (U : Type) (cmd : Fx U) (t : U) =>
+       if @prj _ _ mF _ cmd is Some cmd' then promise c s.2 cmd' t
+       else promise r s.1 cmd t |}.
+
+Fixpoint prod_rec {Fs : seq effect} {W : Type} (cs : pcontracts Fs W)
+  : (forall i : 'I_(size Fs), nth eempty Fs i -<? Fx) -> contract Fx W :=
+  match cs in pcontracts Fs W
+    return (forall i : 'I_(size Fs), nth eempty Fs i -<? Fx) -> contract Fx W
+  with
+  | @psingle F W c => fun mp => gen_contract (mp (@Ordinal 1 0 isT)) c
+  | @psnoc Fs W F T cs c => fun mp =>
+      prod_snoc (prod_rec cs (mp_tail mp))
+        (mp (@Ordinal (size (F :: Fs)) 0 isT)) c
+  end.
+
+End product_contract.
+
+Definition contractprod {Fx : effect} {Fs : seq effect} `{sp : Fs -<< Fx}
+    {W : Type} (cs : pcontracts Fs W) : contract Fx W :=
+  prod_rec cs (fun i => @may_prov _ _ (sp_prov sp i)).
+Arguments contractprod {Fx Fs sp W} cs.
+
+(** [c1 * c2 * c3] has witness [W1 * W2 * W3]; the first member, and
+    the whole list, are coerced. *)
+Coercion psingle : contract >-> pcontracts.
+Coercion contractprod : pcontracts >-> contract.
+
+Infix "*" := psnoc : contract_scope.
 (** * Contract By Example *)
 
 (** Finally, and as an example, we define a contract for the effect

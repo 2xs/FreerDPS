@@ -22,7 +22,7 @@
 (* References: Kiselyov, FreeSpec *)
 (******************************************************************************)
 
-From mathcomp Require Import ssreflect ssrfun ssrbool eqtype ssrnat seq.
+From mathcomp Require Import ssreflect ssrfun ssrbool eqtype ssrnat seq fintype.
 From monae Require Import hierarchy.
 
 Local Open Scope monae_scope.
@@ -266,26 +266,12 @@ Proof. by constructor=> A cmd /=; rewrite !injK_Some injK_None. Defined.
 
 Inductive eempty : effect := .
 
-(** Every composite provides the empty effect. *)
-Definition eempty_Provide (Fx : effect) : eempty -< Fx.
-Proof.
-by refine {| may_prov := default_MayProvide Fx eempty;
-             inj := fun A (cmd : eempty A) => match cmd with end |}=> ? [].
-Defined.
-
-Lemma distinguish_eempty_l (Fx G : effect) (mG : G -<? Fx) :
-  @Distinguish Fx eempty G (eempty_Provide Fx) mG.
-Proof. by constructor=> ? []. Qed.
-
-Lemma distinguish_eempty_r (Fx F : effect) (pF : F -< Fx) :
-  @Distinguish Fx F eempty pF (eempty_Provide Fx).(may_prov).
-Proof. by constructor. Qed.
-
 (** [Fs -<< Fx]: [Fx] provides every effect of the list [Fs], and any two
-    of them are distinguished.  Out of the list, [nth] gives [eempty]. *)
+    of them are distinguished.  Members are indexed by ['I_(size Fs)];
+    [eempty] is only the default value of [nth]. *)
 Class StrictProvide (Fx : effect) (Fs : seq effect) : Type := {
-  sp_prov : forall i, nth eempty Fs i -< Fx ;
-  sp_dist : forall i j, i != j ->
+  sp_prov : forall i : 'I_(size Fs), nth eempty Fs i -< Fx ;
+  sp_dist : forall i j : 'I_(size Fs), i != j ->
     @Distinguish Fx (nth eempty Fs i) (nth eempty Fs j)
       (sp_prov i) (sp_prov j).(may_prov) }.
 Arguments sp_prov {Fx Fs} _ _.
@@ -298,32 +284,33 @@ Notation "Fs -<< Fx" := (StrictProvide Fx Fs)
 
 Definition sp_nil (Fx : effect) : [::] -<< Fx :=
   @Build_StrictProvide Fx [::]
-    (fun n => match n return nth eempty [::] n -< Fx with
-              | 0 | _.+1 => eempty_Provide Fx end)
-    (fun n _ _ => match n with
-                  | 0 | _.+1 => distinguish_eempty_l _ _ _ end).
+    (fun i => False_rect _ (Bool.diff_false_true (ltn_ord i)))
+    (fun i => False_rect _ (Bool.diff_false_true (ltn_ord i))).
 
 Definition sp_cons {Fx F : effect} {Fs : seq effect} (pF : F -< Fx)
     (sp : Fs -<< Fx)
-    (dl : forall j, @Distinguish Fx F (nth eempty Fs j) pF
+    (dl : forall j : 'I_(size Fs), @Distinguish Fx F (nth eempty Fs j) pF
                       (sp_prov sp j).(may_prov))
-    (dr : forall j, @Distinguish Fx (nth eempty Fs j) F (sp_prov sp j)
+    (dr : forall j : 'I_(size Fs), @Distinguish Fx (nth eempty Fs j) F (sp_prov sp j)
                       pF.(may_prov)) :
     (F :: Fs) -<< Fx.
 Proof.
 refine (@Build_StrictProvide Fx (F :: Fs)
   (fun i => match i return nth eempty (F :: Fs) i -< Fx with
-            | 0 => pF
-            | i'.+1 => sp_prov sp i'
+            | Ordinal 0 _ => pF
+            | Ordinal i'.+1 Hi => sp_prov sp (Ordinal (Hi : i' < size Fs))
             end) _).
-case=> [|i] [|j] ij //=;
-  first [exact: dl | exact: dr | exact: (sp_dist sp i j ij)].
+case=> -[|i] Hi [[|j] Hj] ij //=.
+- exact: (dl (@Ordinal (size Fs) j Hj)).
+- exact: (dr (@Ordinal (size Fs) i Hi)).
+- exact: (sp_dist sp (@Ordinal (size Fs) i Hi) (@Ordinal (size Fs) j Hj)).
 Defined.
 
 (** Effects below two different members of a strict composite are
     distinguished, whether they are members themselves or lie below one. *)
 Section sp_distinguish.
-Context {FX : effect} {Fs : seq effect} (sp : Fs -<< FX) (i j : nat).
+Context {FX : effect} {Fs : seq effect} (sp : Fs -<< FX).
+Context (i j : 'I_(size Fs)).
 Context (ij : i != j).
 
 Lemma sp_distTT {F G : effect} (pf : F -< nth eempty Fs i)
@@ -366,22 +353,23 @@ Ltac sp_index F Fs :=
 Ltac find_provide_from_strict :=
   match goal with
   | sp : ?Fs -<< ?FX |- @Provide ?FX ?F =>
-      let i := sp_index F Fs in exact (sp_prov sp i)
+      let i := sp_index F Fs in exact (sp_prov sp (@Ordinal (size Fs) i isT))
   end.
 
 (** [F] lies below a member of a strict composite in the context. *)
-Ltac sp_through_members sp FX F Fs k :=
-  lazymatch Fs with
-  | ?G :: ?r =>
+Ltac sp_through_members sp FX F Fs r k :=
+  lazymatch r with
+  | ?G :: ?r' =>
       first [ let inner := constr:(_ : @Provide G F) in
-              exact (@provideT FX G F inner (sp_prov sp k))
-            | sp_through_members sp FX F r constr:(S k) ]
+              exact (@provideT FX G F inner
+                       (sp_prov sp (@Ordinal (size Fs) k isT)))
+            | sp_through_members sp FX F Fs r' constr:(S k) ]
   end.
 
 Ltac find_provideT_from_strict :=
   match goal with
   | sp : ?Fs -<< ?FX |- @Provide ?FX ?F =>
-      sp_through_members sp FX F Fs constr:(0)
+      sp_through_members sp FX F Fs Fs constr:(0)
   end.
 
 #[global] Hint Extern 498 (@Provide _ _) =>
@@ -414,15 +402,15 @@ Ltac find_distinguish_strict :=
     member is found by instance search, and so are the distinctions. *)
 Ltac sp_dist_solve :=
   let j := fresh "j" in
-  intro j;
-  repeat first [ exact (distinguish_eempty_l _ _ _)
-               | exact (distinguish_eempty_r _ _ _)
+  let Hj := fresh "Hj" in
+  intros [j Hj]; cbn [nat_of_ord];
+  repeat first [ exact (False_rect _ (Bool.diff_false_true Hj))
                | destruct j as [|j];
-                 [ cbn [nth sp_prov sp_cons sp_nil];
-                   first [ exact (distinguish_eempty_l _ _ _)
-                         | exact (distinguish_eempty_r _ _ _)
-                         | exact _ ] | ];
-                 cbn [nth sp_prov sp_cons sp_nil] ].
+                 [ cbn [nth sp_prov sp_cons]; exact _ | ];
+                 cbn [nth sp_prov sp_cons] ];
+  lazymatch goal with
+  | |- ?g => fail "sp_build: cannot distinguish the members in" g
+  end.
 
 Ltac sp_build :=
   lazymatch goal with

@@ -117,7 +117,7 @@ Inductive ping_round : effect :=
 Definition ping_contract {ProtoF : effect}
     `{[:: socket_api msg Client; socket_api msg Server] -<< ProtoF} :
   contract ProtoF net_state :=
-  client_c -^- server_c.
+  client_c ^ server_c.
 
 Inductive CLIENT : effect :=
 | ASK : CLIENT unit

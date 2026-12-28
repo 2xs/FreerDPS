@@ -1,4 +1,4 @@
-From mathcomp Require Import ssreflect seq.
+From mathcomp Require Import ssreflect seq fintype.
 From monae Require Import hierarchy.
 From FreerDPS Require Import effect freer contract hoare.
 
@@ -148,8 +148,8 @@ Variables Fl Fr F G FX : effect.
 Context `{sp : [:: Fl; Fr] -<< FX} `{pf : F -< Fl} `{pg : G -< Fr}.
 
 Goal forall A (cmd : F A),
-  @prj FX G (@provideT FX Fr G pg (sp_prov sp 1)).(may_prov) _
-    (@inj FX F (@provideT FX Fl F pf (sp_prov sp 0)) _ cmd) = None.
+  @prj FX G (@provideT FX Fr G pg (sp_prov sp ord_max)).(may_prov) _
+    (@inj FX F (@provideT FX Fl F pf (sp_prov sp ord0)) _ cmd) = None.
 Proof. by move=> A cmd; exact: injK_None. Qed.
 End distinguish_across.
 
@@ -228,6 +228,6 @@ Context `{t : [:: F; G; H] -<< Fx} {M : freerMonad Fx} {MF : freerMonad F}.
 Context {T : Type} {U : UU0} (cf : contract F T) (ch : contract H T).
 
 Goal forall m : MF U,
-  ((cf -^- ch : contract Fx T) |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) = (cf |~ m).
+  ((cf ^ ch : contract Fx T) |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) = (cf |~ m).
 Proof. exact: freer_contract_liftl. Qed.
 End coherence.

@@ -482,12 +482,46 @@ Context {M : freerMonad Fx} {A : UU0}.
 Definition providesOnlyF (n : M A) := {m | freerSem (F := F) m = n}.
 End split_effects.
 
+(** On a command of the member [i], the shared contract is the contract
+    of [i]. *)
+Section shared_member.
+Context {Fx : effect} {Fs : seq effect} `{sp : Fs -<< Fx} {S : Type}.
+Context (cs : contracts S Fs) (i : 'I_(size Fs)).
+
+Lemma shared_injE X (cmd : nth eempty Fs i X) :
+  hoare_of_contract (shared cs) (@inj _ _ (sp_prov sp i) _ cmd) =
+  hoare_of_contract (cnth cs i) cmd.
+Proof.
+have dist j : i != j ->
+    @prj _ _ (@may_prov _ _ (sp_prov sp j)) _ (@inj _ _ (sp_prov sp i) _ cmd)
+    = None.
+  by move=> ij; have D := sp_dist sp i j ij; exact: injK_None.
+have E s := shared_rec_inj cs (fun j => @may_prov _ _ (sp_prov sp j))
+  i (sp_prov sp i) X cmd (injK_Some cmd) dist s.
+rewrite /hoare_of_contract /gen_requirement /gen_state_update /gen_promise /=.
+apply: hoare_ext=> [s|s x s'] /=; first by have [_ -> _] := E s.
+by have [-> _ ->] := E s.
+Qed.
+
+Lemma freer_shared_lift {M : freerMonad Fx}
+    {MF : freerMonad (nth eempty Fs i)} {U : UU0} (m : MF U) :
+  (shared cs |~
+     denote M (fun X cmd => @ptrigger _ _ (sp_prov sp i) _ X cmd) U m) =
+  (cnth cs i |~ m).
+Proof.
+rewrite /freer_to_hoare denote_fusion; congr (denote _ _ U m).
+apply: functional_extensionality_dep=> A; apply: boolp.funext=> cmd.
+by rewrite denote_trigger shared_injE.
+Qed.
+
+End shared_member.
+
 Section contract_correspondance.
 Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}
   {T : Type} {U : UU0} (cf : contract F T) (cg : contract G T).
 
 Lemma freer_contract_left (m : M U) :
-  providesOnlyF (F:=F) m -> (cf -^- cg |~ m) = (cf |~ m).
+  providesOnlyF (F:=F) m -> (cf ^ cg |~ m) = (cf |~ m).
 Proof.
 rewrite /freer_to_hoare.
 case=> syntax; elim: syntax m=>
@@ -496,14 +530,13 @@ case=> syntax; elim: syntax m=>
 - rewrite !denote_bind.
   under eq_bind=> x do rewrite !compE (IHsuffix x) //=.
   by rewrite IHprefix.
-- rewrite !denote_trigger /hoare_of_contract /sharedcontractprod /=.
-  rewrite /gen_state_update /gen_requirement /gen_promise /=.
-  rewrite injK_Some injK_None.
-  by apply: hoare_ext=> *; rewrite /= andPT.
+- rewrite !denote_trigger (shared_injE (cf ^ cg) (i := @Ordinal 2 0 isT)).
+  by rewrite /hoare_of_contract /gen_requirement /gen_state_update
+    /gen_promise /= !injK_Some.
 Qed.
 
 Lemma freer_contract_right (m : M U) :
-  providesOnlyF (F:=G) m -> (cf -^- cg |~ m) = (cg |~ m).
+  providesOnlyF (F:=G) m -> (cf ^ cg |~ m) = (cg |~ m).
 Proof.
 rewrite /freer_to_hoare.
 case=> syntax; elim: syntax m=>
@@ -512,10 +545,9 @@ case=> syntax; elim: syntax m=>
 - rewrite !denote_bind.
   under eq_bind=> x do rewrite !compE (IHsuffix x) //=.
   by rewrite IHprefix.
-- rewrite !denote_trigger /hoare_of_contract /sharedcontractprod /=.
-  rewrite /gen_state_update /gen_requirement /gen_promise /=.
-  rewrite injK_Some injK_None.
-  by apply: hoare_ext=>* /=; rewrite andTP.
+- rewrite !denote_trigger (shared_injE (cf ^ cg) (i := @Ordinal 2 1 isT)).
+  by rewrite /hoare_of_contract /gen_requirement /gen_state_update
+    /gen_promise /= !injK_Some.
 Qed.
 
 End contract_correspondance.
@@ -528,26 +560,14 @@ Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}
   {T : Type} {U : UU0} (cf : contract F T) (cg : contract G T).
 
 Lemma freer_contract_liftl {MF : freerMonad F} (m : MF U) :
-  (cf -^- cg |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) =
+  (cf ^ cg |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) =
   (cf |~ m).
-Proof.
-rewrite /freer_to_hoare denote_fusion; congr (denote _ _ U m).
-apply: functional_extensionality_dep=> A; apply: boolp.funext=> cmd.
-rewrite denote_trigger /hoare_of_contract /sharedcontractprod /=.
-rewrite /gen_state_update /gen_requirement /gen_promise /= injK_Some injK_None.
-by apply: hoare_ext=> *; rewrite /= andPT.
-Qed.
+Proof. exact: (freer_shared_lift (cf ^ cg) (i := @Ordinal 2 0 isT)). Qed.
 
 Lemma freer_contract_liftr {MG : freerMonad G} (m : MG U) :
-  (cf -^- cg |~ denote M (fun X (cmd : G X) => ptrigger cmd) U m) =
+  (cf ^ cg |~ denote M (fun X (cmd : G X) => ptrigger cmd) U m) =
   (cg |~ m).
-Proof.
-rewrite /freer_to_hoare denote_fusion; congr (denote _ _ U m).
-apply: functional_extensionality_dep=> A; apply: boolp.funext=> cmd.
-rewrite denote_trigger /hoare_of_contract /sharedcontractprod /=.
-rewrite /gen_state_update /gen_requirement /gen_promise /= injK_Some injK_None.
-by apply: hoare_ext=> *; rewrite /= andTP.
-Qed.
+Proof. exact: (freer_shared_lift (cf ^ cg) (i := @Ordinal 2 1 isT)). Qed.
 
 End contract_lift.
 Section syntax_inclusion.
@@ -575,17 +595,15 @@ Context {M : freerMonad Fx} {T : Type} {U : Type}.
 Variables (cf : contract F T) (cg : contract G T).
 
 Lemma freer_contract_prodT (m : M U) :
-  ((cf -^- cg : contract Fg T) |~ m) =
-  ((cf -^- cg : contract Fx T) |~ m).
+  ((cf ^ cg : contract Fg T) |~ m) =
+  ((cf ^ cg : contract Fx T) |~ m).
 Proof.
 rewrite /freer_to_hoare.
 congr (denote _ _ U m).
 apply: functional_extensionality_dep=> A.
 apply: boolp.funext=> cmd.
-rewrite /hoare_of_contract /sharedcontractprod /gen_requirement
-   /gen_state_update /gen_promise /=.
-case: (prj cmd)=> [op|] //=.
-by apply:hoare_ext=>* /=; apply: propext; tauto.
+rewrite /hoare_of_contract /gen_requirement /gen_state_update /gen_promise /=.
+by case: (prj cmd).
 Qed.
 End lift_shared_contract.
 
@@ -598,17 +616,14 @@ Lemma shared_preserves_invariant :
   (forall X (cmd : F X), preserves_invariant inv (hoare_of_contract cf cmd)) ->
   (forall X (cmd : E X), preserves_invariant inv (hoare_of_contract ce cmd)) ->
   forall X (cmd : Fx X),
-    preserves_invariant inv (hoare_of_contract (cf -^- ce) cmd).
+    preserves_invariant inv (hoare_of_contract (cf ^ ce) cmd).
 Proof.
 move=> cf_ok ce_ok X cmd s x s' /=.
-rewrite /gen_requirement /gen_state_update /gen_promise /=.
-rewrite /gen_requirement /gen_promise.
+rewrite /hoare_of_contract /gen_requirement /gen_state_update /gen_promise /=.
 case: (prj (F:=F) cmd)=> [f|].
-  move=> [f_req _] [-> [f_prom _]].
-  by apply: (cf_ok _ f s x).
+  by move=> f_req [-> f_prom]; exact: (cf_ok _ f).
 case: (prj (F:=E) cmd)=> [e|]; last by move=> _ [->].
-move=> [_ e_req] [-> [_ e_prom]].
-by apply: (ce_ok _ e s x).
+by move=> e_req [-> e_prom]; exact: (ce_ok _ e).
 Qed.
 
 End shared_invariant.

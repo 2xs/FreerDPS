@@ -51,7 +51,7 @@ Context `{Hproto : [:: Apis; Chan] -<< ProtoF}.
 Context {M : freerMonad ProtoF} (p : {prob R}).
 
 Definition lossy_contract : contract ProtoF net_state :=
-  (client_c -^- server_c) -^- channel_c.
+  (client_c ^ server_c) ^ channel_c.
 
 Local Abbreviation cl := (lossy_client (M := M) p).
 Local Abbreviation sv := (lossy_server (M := M) p).
@@ -246,13 +246,13 @@ Definition Chan : effect := eplus (NETWORK agent) FlipEff.
 Definition Proto : effect := eplus Apis Chan.
 
 #[export] Instance apis_strict :
-  [:: socket_api msg Client; socket_api msg Server] -<< Apis := ltac:(sp_build).
-#[export] Instance chan_strict : [:: NETWORK agent; FlipEff] -<< Chan := ltac:(sp_build).
-#[export] Instance proto_strict : [:: Apis; Chan] -<< Proto := ltac:(sp_build).
+  [:: socket_api msg Client; socket_api msg Server] -<< Apis := _.
+#[export] Instance chan_strict : [:: NETWORK agent; FlipEff] -<< Chan := _.
+#[export] Instance proto_strict : [:: Apis; Chan] -<< Proto := _.
 
 (* The instance used by [SharedChannel]; resolution finds another one. *)
 Definition flip_proto : FlipEff -< Proto :=
-  @provideT _ _ _ (sp_prov chan_strict 1) (sp_prov proto_strict 1).
+  @provideT _ _ _ (sp_prov chan_strict ord_max) (sp_prov proto_strict ord_max).
 
 Definition socket_psem e (ns : net_state) X (cmd : socket_api msg e X) : X :=
   match cmd with
@@ -332,7 +332,7 @@ Lemma h_recv :
 Proof.
 rewrite (prob_of_contract_promise (f := fun ns => ohead (ns (Client, Server)))).
 - exact: injK_None.
-- by move=> ns r /=; rewrite /gen_promise /= /gen_promise /= => -[[_]].
+- by move=> ns r /=; rewrite /gen_promise /= /gen_promise /= => -[[]].
 by bind_ext=> ns; rewrite /= !injK_Some injK_None.
 Qed.
 
