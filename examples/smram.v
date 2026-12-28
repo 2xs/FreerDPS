@@ -8,12 +8,11 @@
    d4e2f3a), the example which uses [derive_semantics].  Changes: the
    [Parameters] are section variables; [address] is an [eqType] instead of
    a setoid with a decidable equality; [StrictProvide3] becomes
-   [DRAM ;; STORE bool -<< Fx] plus [VGA -< Fx] and two [Distinguish]
-   instances; the inductive callee obligations are written as functions;
+   [[:: DRAM; STORE bool; VGA] -<< Fx]; the inductive callee obligations are written as functions;
    witnesses are point masses, as everywhere in FreerDPS. *)
 
 From HB Require Import structures.
-From mathcomp Require Import ssreflect ssrfun ssrbool eqtype choice.
+From mathcomp Require Import ssreflect ssrfun ssrbool eqtype choice seq.
 From mathcomp Require Import boolp.
 From monae Require Import hierarchy.
 From FreerDPS Require Import all_freerdps.
@@ -116,7 +115,7 @@ Inductive MEMORY_CONTROLLER : effect :=
     MEMORY_CONTROLLER unit.
 
 Section memory_controller.
-Context {Fx : effect} `{DRAM ;; STORE bool -<< Fx} `{VGA -< Fx}
+Context {Fx : effect} `{[:: DRAM; STORE bool; VGA] -<< Fx}
   {M : freerMonad Fx}.
 
 Definition dispatch {A : Type} (addr : address)
@@ -222,9 +221,7 @@ Definition smram_pred (view_mc : memory_view)
   forall addr, in_smram addr = true -> view_mc addr = view_mem.1 addr.
 
 Section memory_controller_correct.
-Context {Fx : effect} {mem : DRAM ;; STORE bool -<< Fx} {vga : VGA -< Fx}.
-Context {vga_dram : @Distinguish Fx VGA DRAM vga mem.(p1).(may_prov)}.
-Context {vga_store : @Distinguish Fx VGA (STORE bool) vga mem.(p2).(may_prov)}.
+Context {Fx : effect} {mem : [:: DRAM; STORE bool; VGA] -<< Fx}.
 Context {M : freerMonad Fx}.
 
 Local Abbreviation mem_specs :=
