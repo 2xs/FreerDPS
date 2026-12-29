@@ -259,9 +259,8 @@ Lemma vga_trigger_post {A : Type} (cmd : VGA A) (view : memory_view)
   post (mem_specs |~ (ptrigger cmd : M A)) (view, lock) x s' ->
   s' = (view, lock).
 Proof.
-rewrite to_hoare_triggerE /= {1}/gen_state_update {1}/gen_promise /=.
-by move=> -[-> [/(conj erefl)/distinguished_callee ->
-  /(conj erefl)/distinguished_callee ->]].
+case: s'=> v l run; case: (post_to_hoare_contractprod run)=> /=.
+by rewrite !to_hoare_triggerE /= !distinguished_callee=> -> ->.
 Qed.
 
 Lemma get_lock_pre (view : memory_view) (lock : bool) :
