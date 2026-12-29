@@ -56,7 +56,7 @@ Arguments coin_compliant {R Fx _ S} p [s X cmd f x].
 
 Section prob_of_contract.
 Context {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx} {S : UU0}.
-Context {N : probDrStateMonad R S}.
+Context {N : probSemanticsMonad R S}.
 Variable c : prob_contract R Fx S.
 
 Definition store_op X (cmd : Fx X) : N X :=
@@ -103,7 +103,7 @@ End prob_of_contract.
 
 Section freer_to_prob.
 Context {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx} {S : UU0}.
-Context {M : freerMonad Fx} {N : probDrStateMonad R S}.
+Context {M : freerMonad Fx} {N : probSemanticsMonad R S}.
 Variable c : prob_contract R Fx S.
 
 Definition freer_to_prob : M ~~> N := denote N (prob_of_contract c).
@@ -131,7 +131,7 @@ Notation "c !~ p" := (freer_to_prob c p) (at level 60, no associativity).
 
 Lemma freer_to_prob_component {R : realType} {Fin Fx : effect}
     `{HF : @FlipEff R -< Fx} {S : UU0} {MI : freerMonad Fin}
-    {M : freerMonad Fx} {N : probDrStateMonad R S} (c : prob_contract R Fx S)
+    {M : freerMonad Fx} {N : probSemanticsMonad R S} (c : prob_contract R Fx S)
     (compo : Fin ~~> M) (A : UU0) (p : MI A) :
 (c !~ denote M compo A p : N A) = denote N (fun X cmd => c !~ compo X cmd) A p.
 Proof. exact: denote_fusion. Qed.
@@ -140,7 +140,7 @@ Proof. exact: denote_fusion. Qed.
 
 Section prob_implements.
 Context {R : realType} {Fin Fx : effect} `{HF : @FlipEff R -< Fx}.
-Context {S : UU0} {M : freerMonad Fx} {N : probDrStateMonad R S}.
+Context {S : UU0} {M : freerMonad Fx} {N : probSemanticsMonad R S}.
 
 (** [compo], seen through [c], is the handler [spec]. *)
 Definition prob_implements (compo : component (M := M) Fin Fx)
@@ -162,7 +162,7 @@ End prob_implements.
     and [compo1], denoted with [spec2], is [spec1]. *)
 Lemma prob_implements_vcomp {R : realType} {Fin Fmid Fx : effect}
     `{HF : @FlipEff R -< Fx} {S : UU0} {MM : freerMonad Fmid}
-    {M : freerMonad Fx} {N : probDrStateMonad R S}
+    {M : freerMonad Fx} {N : probSemanticsMonad R S}
     (compo1 : component (M := MM) Fin Fmid)
     (compo2 : component (M := M) Fmid Fx) (c : prob_contract R Fx S)
     (spec1 : Fin ~~> N) (spec2 : Fmid ~~> N) :
@@ -177,7 +177,7 @@ Proof. by move=> + ??? => <-; exact: freer_to_prob_implements. Qed.
     their sum implements the sum of the specs. *)
 Lemma prob_implements_hcomp {R : realType} {F G Fx : effect}
     `{HF : @FlipEff R -< Fx} {S : UU0} {M : freerMonad Fx}
-    {N : probDrStateMonad R S}
+    {N : probSemanticsMonad R S}
     (compo1 : component (M := M) F Fx) (compo2 : component (M := M) G Fx)
     (c : prob_contract R Fx S) (spec1 : F ~~> N) (spec2 : G ~~> N) :
   prob_implements compo1 c spec1 -> prob_implements compo2 c spec2 ->
@@ -190,7 +190,7 @@ Section prob_frame.
 Context {R : realType} {Fx F : effect} `{HFx : @FlipEff R -< Fx}.
 Context `{HF : @FlipEff R -< F} `{HP : F -< Fx}.
 Context {S : UU0} {M : freerMonad Fx} {MF : freerMonad F}.
-Context {N : probDrStateMonad R S}.
+Context {N : probSemanticsMonad R S}.
 Context (c : prob_contract R Fx S) (cF : prob_contract R F S).
 Hypothesis agree : forall X (cmd : F X),
   (c !~ (ptrigger cmd : M X) : N X) = cF !~ (trigger X cmd : MF X).
@@ -205,7 +205,7 @@ End prob_frame.
 
 Section prob_correct_component.
 Context {R : realType} {Fin Fx : effect} `{HF : @FlipEff R -< Fx}.
-Context {S : UU0} {M : freerMonad Fx} {N : probDrStateMonad R S}.
+Context {S : UU0} {M : freerMonad Fx} {N : probSemanticsMonad R S}.
 
 Definition prob_correct_component (compo : component (M := M) Fin Fx)
     (c : prob_contract R Fx S) (s0 : S)
@@ -218,7 +218,7 @@ End prob_correct_component.
 
 Section prob_sound.
 Context {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx} {S : UU0}.
-Context {M : freerMonad Fx} {N : probDrStateMonad R S}.
+Context {M : freerMonad Fx} {N : probSemanticsMonad R S}.
 Variable c : prob_contract R Fx S.
 Import Num.Theory.
 Local Open Scope ring_scope.
@@ -284,7 +284,7 @@ Proof.
 move=> m1Q m2Q; have [q0|q_neq0] := eqVneq q 0%:i01.
   by rewrite q0 choice0; apply: m2Q; rewrite q0; apply/prob_lt1; exact: ltr01.
 have [q1|q_neq1] := eqVneq q 1%:i01; first by rewrite q1 choice1; exact: m1Q.
-rewrite /always !choice_bindDl !choice_bindDr.
+rewrite /always !choice_bindDl !put_choice.
 by congr (_ <| _ |> _); [exact: m1Q | exact: m2Q].
 Qed.
 
