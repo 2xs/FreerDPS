@@ -133,10 +133,6 @@ Qed.
 
 (** * Horizontal Composition *)
 
-(** [hcomp hf hg] handles the commands of [F + G]: those of [F] with [hf],
-    those of [G] with [hg].  The sum has to be the concrete [eplus]: a
-    handler gives a result for every command, and [[:: F; G] -<< Fin] does
-    not say that [Fin] has no other commands. *)
 Definition hcomp {F G : effect} {M : UU0 -> UU0} (hf : F ~~> M)
     (hg : G ~~> M) : eplus F G ~~> M :=
   fun X cmd => match cmd with
@@ -144,8 +140,6 @@ Definition hcomp {F G : effect} {M : UU0 -> UU0} (hf : F ~~> M)
   | in_right cmd => hg X cmd
   end.
 
-(** Two components correct against the same lower contract, with the same
-    relation, give a correct component for the shared contract of the sum. *)
 Lemma correct_component_hcomp {Fx F G Fout : effect} `{Fout -<? Fx}
     {M : freerMonad Fx} {Sin Sout : Type}
     (compo1 : component (M := M) F Fx) (compo2 : component (M := M) G Fx)
