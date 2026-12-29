@@ -703,30 +703,41 @@ Context {SF SE : Type} (cf : contract F SF) (ce : contract E SE).
 Let h : Fx ~~> prod_monad (hoare SF) (hoare SE) :=
   fun A cmd => (hoare_of_contract cf cmd, hoare_of_contract ce cmd).
 
+(** [h12] refines the pair [hp]: each product post projects to component
+    posts, and the product pre holds where both component pres hold. *)
+Let refines_pair X (h12 : hoare (SF * SE) X)
+    (hp : prod_monad (hoare SF) (hoare SE) X) :=
+  (forall s x s', post h12 s x s' ->
+    post hp.1 s.1 x s'.1 /\ post hp.2 s.2 x s'.2) /\
+  (forall s, pre hp.1 s.1 -> pre hp.2 s.2 -> pre h12 s).
+
+Let contractprod_refines (A : UU0) (p : M A) :
+  refines_pair (cf -*- ce |~ p) (denote _ h A p).
+Proof.
+rewrite /freer_to_hoare.
+elim/denote_ind2: _ => [X x | X Y h12 hp k12 kp [postH preH] IHk | X cmd].
+- by split=> // s y s' [<- <-].
+- split.
+    move=> s y s'' [x [s' [/postH [r1 r2] /(proj1 (IHk x)) [k1 k2]]]].
+    by split; exists x, s'.1 + exists x, s'.2.
+  move=> s [pre1 post1] [pre2 post2]; split; first exact: preH.
+  move=> x s' /postH [r1 r2].
+  exact: (proj2 (IHk x)) (post1 _ _ r1) (post2 _ _ r2).
+- rewrite /= /gen_requirement /gen_state_update /gen_promise /=.
+  by split=> [s x s' [-> [pf pe]] | s rf re].
+Qed.
+
+Lemma post_to_hoare_contractprod (A : UU0) (p : M A) s x s' :
+  post (cf -*- ce |~ p) s x s' ->
+  post (cf |~ p) s.1 x s'.1 /\ post (ce |~ p) s.2 x s'.2.
+Proof.
+by have := contractprod_refines p; rewrite denote_pair=> -[+ _]; apply.
+Qed.
+
 Lemma pre_to_hoare_contractprod (A : UU0) (p : M A) sf se :
   pre (cf |~ p) sf -> pre (ce |~ p) se -> pre (cf -*- ce |~ p) (sf, se).
 Proof.
-move=> pre_f pre_e.
-pose P := fun X (h12 : hoare (SF * SE) X)
-    (hp : prod_monad (hoare SF) (hoare SE) X) => forall s,
-  pre hp.1 s.1 -> pre hp.2 s.2 ->
-  pre h12 s /\ forall x s', post h12 s x s' ->
-    post hp.1 s.1 x s'.1 /\ post hp.2 s.2 x s'.2.
-set c12 := (X in pre X (sf, se)).
-suff : P A c12 (denote _ h A p).
-  by rewrite /h denote_pair=> /(_ (sf, se) pre_f pre_e) [].
-rewrite /c12 /freer_to_hoare; apply: denote_ind2=>
-  [X x | X Y h12 hp k12 kp IHh IHk | X cmd] s.
-- by move=> _ _; split=> // y s' [<- <-].
-- move=> [pre1 post1] [pre2 post2]; have [pre12 post12] := IHh s pre1 pre2.
-  split.
-    split=> // x s' /post12 [/post1 prek1 /post2 prek2].
-    by case: (IHk x s' prek1 prek2).
-  move=> y s'' [x [s' [/post12 [run1 run2] run12]]].
-  have [_ /(_ _ _ run12) [r1 r2]] := IHk x s' (post1 _ _ run1) (post2 _ _ run2).
-  by split; exists x, s'.1 + exists x, s'.2.
-- rewrite /= /gen_requirement /gen_state_update /gen_promise /=.
-  by move=> rf re; split=> // x s' [-> [pf pe]].
+by have := contractprod_refines p; rewrite denote_pair=> -[_ /(_ (sf, se))].
 Qed.
 
 End contractprod_pre.
