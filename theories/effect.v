@@ -264,14 +264,24 @@ Proof. by constructor=> A cmd /=; rewrite !injK_Some injK_None. Defined.
 
 Inductive eempty : effect := .
 
-(** [Fs -<< Fx]: [Fx] provides every effect of the list [Fs], and any two
-    of them are distinguished. *)
+(** [Fs -<* Fx]: [Fx] provides every effect of the list [Fs].  Two members
+    may be the same effect. *)
+Class ProvideEach (Fx : effect) (Fs : seq effect) : Type := {
+  sp_prov : forall i : 'I_(size Fs), nth eempty Fs i -< Fx }.
+Arguments sp_prov {Fx Fs} _ _.
+
+Notation "Fs -<* Fx" := (ProvideEach Fx Fs)
+  (at level 50, no associativity) : type_scope.
+
+#[global] Hint Mode ProvideEach - - : typeclass_instances.
+
+(** [Fs -<< Fx]: moreover, any two members are distinguished. *)
 Class StrictProvide (Fx : effect) (Fs : seq effect) : Type := {
-  sp_prov : forall i : 'I_(size Fs), nth eempty Fs i -< Fx ;
+  sp_each ::> Fs -<* Fx ;
   sp_dist : forall i j : 'I_(size Fs), i != j ->
     @Distinguish Fx (nth eempty Fs i) (nth eempty Fs j)
-      (sp_prov i) (sp_prov j).(may_prov) }.
-Arguments sp_prov {Fx Fs} _ _.
+      (sp_prov sp_each i) (sp_prov sp_each j).(may_prov) }.
+Arguments sp_each {Fx Fs} _.
 Arguments sp_dist {Fx Fs} _ _ _ _.
 
 Notation "Fs -<< Fx" := (StrictProvide Fx Fs)
@@ -280,9 +290,19 @@ Notation "Fs -<< Fx" := (StrictProvide Fx Fs)
 #[global] Hint Mode StrictProvide - - : typeclass_instances.
 
 (* nothing to say, we have no effect provided *)
+Definition pe_nil (Fx : effect) : [::] -<* Fx :=
+  @Build_ProvideEach Fx [::] (fun i => False_rect _ (notF (ltn_ord i))).
+
+Definition pe_cons {Fx F : effect} {Fs : seq effect} (pF : F -< Fx)
+    (pe : Fs -<* Fx) : (F :: Fs) -<* Fx :=
+  @Build_ProvideEach Fx (F :: Fs)
+    (fun i => match i return nth eempty (F :: Fs) i -< Fx with
+              | Ordinal 0 _ => pF
+              | Ordinal i'.+1 Hi => sp_prov pe (Ordinal (Hi : i' < size Fs))
+              end).
+
 Definition sp_nil (Fx : effect) : [::] -<< Fx :=
-  @Build_StrictProvide Fx [::]
-    (fun i => False_rect _ (notF (ltn_ord i)))
+  @Build_StrictProvide Fx [::] (pe_nil Fx)
     (fun i => False_rect _ (notF (ltn_ord i))).
 
 Definition sp_cons {Fx F : effect} {Fs : seq effect} (pF : F -< Fx)
@@ -293,11 +313,7 @@ Definition sp_cons {Fx F : effect} {Fs : seq effect} (pF : F -< Fx)
                       pF.(may_prov)) :
     (F :: Fs) -<< Fx.
 Proof.
-apply: (@Build_StrictProvide Fx (F :: Fs)
-  (fun i => match i return nth eempty (F :: Fs) i -< Fx with
-            | Ordinal 0 _ => pF
-            | Ordinal i'.+1 Hi => sp_prov sp (Ordinal (Hi : i' < size Fs))
-            end) _).
+apply: (@Build_StrictProvide Fx (F :: Fs) (pe_cons pF sp) _).
 case=> -[|i] Hi [[|j] Hj] ij //=.
 - exact: (dl (@Ordinal (size Fs) j Hj)).
 - exact: (dr (@Ordinal (size Fs) i Hi)).
@@ -347,27 +363,31 @@ Ltac sp_index F Fs :=
   | _ :: ?r => let n := sp_index F r in constr:(S n)
   end.
 
-(** [F] is a member of a strict composite in the context. *)
+(** [F] is a member of a composite in the context. *)
 Ltac find_provide_from_strict :=
   match goal with
   | sp : ?Fs -<< ?FX |- @Provide ?FX ?F =>
       let i := sp_index F Fs in exact (sp_prov sp (@Ordinal (size Fs) i isT))
+  | pe : ?Fs -<* ?FX |- @Provide ?FX ?F =>
+      let i := sp_index F Fs in exact (sp_prov pe (@Ordinal (size Fs) i isT))
   end.
 
-(** [F] lies below a member of a strict composite in the context. *)
-Ltac sp_through_members sp FX F Fs r k :=
+(** [F] lies below a member of a composite in the context. *)
+Ltac sp_through_members pe FX F Fs r k :=
   lazymatch r with
   | ?G :: ?r' =>
       first [ let inner := constr:(_ : @Provide G F) in
               exact (@provideT FX G F inner
-                       (sp_prov sp (@Ordinal (size Fs) k isT)))
-            | sp_through_members sp FX F Fs r' constr:(S k) ]
+                       (sp_prov pe (@Ordinal (size Fs) k isT)))
+            | sp_through_members pe FX F Fs r' constr:(S k) ]
   end.
 
 Ltac find_provideT_from_strict :=
   match goal with
   | sp : ?Fs -<< ?FX |- @Provide ?FX ?F =>
-      sp_through_members sp FX F Fs Fs constr:(0)
+      sp_through_members (sp_each sp) FX F Fs Fs constr:(0)
+  | pe : ?Fs -<* ?FX |- @Provide ?FX ?F =>
+      sp_through_members pe FX F Fs Fs constr:(0)
   end.
 
 #[global] Hint Extern 498 (@Provide _ _) =>
@@ -379,16 +399,19 @@ Ltac find_distinguish_strict :=
   lazymatch goal with
   | |- @Distinguish ?FX _ _ ?pF ?mG =>
       match constr:((pF, mG)) with
-      | (@sp_prov FX ?Fs ?sp ?i, @may_prov FX _ (@sp_prov FX ?Fs ?sp ?j)) =>
+      | (@sp_prov FX ?Fs (@sp_each FX ?Fs ?sp) ?i,
+         @may_prov FX _ (@sp_prov FX ?Fs (@sp_each FX ?Fs ?sp) ?j)) =>
           exact (sp_dist sp i j isT)
-      | (@provideT FX _ _ ?pf (@sp_prov FX ?Fs ?sp ?i),
-         @may_prov FX _ (@provideT FX _ _ ?pg (@sp_prov FX ?Fs ?sp ?j))) =>
+      | (@provideT FX _ _ ?pf (@sp_prov FX ?Fs (@sp_each FX ?Fs ?sp) ?i),
+         @may_prov FX _
+           (@provideT FX _ _ ?pg (@sp_prov FX ?Fs (@sp_each FX ?Fs ?sp) ?j))) =>
           exact (@sp_distTT FX Fs sp i j isT _ _ pf pg)
-      | (@sp_prov FX ?Fs ?sp ?i,
-         @may_prov FX _ (@provideT FX _ _ ?pg (@sp_prov FX ?Fs ?sp ?j))) =>
+      | (@sp_prov FX ?Fs (@sp_each FX ?Fs ?sp) ?i,
+         @may_prov FX _
+           (@provideT FX _ _ ?pg (@sp_prov FX ?Fs (@sp_each FX ?Fs ?sp) ?j))) =>
           exact (@sp_distDT FX Fs sp i j isT _ pg)
-      | (@provideT FX _ _ ?pf (@sp_prov FX ?Fs ?sp ?i),
-         @may_prov FX _ (@sp_prov FX ?Fs ?sp ?j)) =>
+      | (@provideT FX _ _ ?pf (@sp_prov FX ?Fs (@sp_each FX ?Fs ?sp) ?i),
+         @may_prov FX _ (@sp_prov FX ?Fs (@sp_each FX ?Fs ?sp) ?j)) =>
           exact (@sp_distTD FX Fs sp i j isT _ pf)
       end
   end.
@@ -404,8 +427,8 @@ Ltac sp_dist_solve :=
   intros [j Hj]; cbn [nat_of_ord];
   repeat first [ exact (False_rect _ (Bool.diff_false_true Hj))
                | destruct j as [|j];
-                 [ cbn [nth sp_prov sp_cons]; exact _ | ];
-                 cbn [nth sp_prov sp_cons] ];
+                 [ cbn [nth sp_prov sp_each sp_cons pe_cons]; exact _ | ];
+                 cbn [nth sp_prov sp_each sp_cons pe_cons] ];
   lazymatch goal with
   | |- ?g => fail "sp_build: cannot distinguish the members in" g
   end.
@@ -421,6 +444,19 @@ Ltac sp_build :=
 
 #[global] Hint Extern 500 (StrictProvide _ _) =>
   sp_build : typeclass_instances.
+
+(** A composite whose members may repeat: each member by instance search. *)
+Ltac pe_build :=
+  lazymatch goal with
+  | |- [::] -<* ?Fx => exact (pe_nil Fx)
+  | |- (?F :: ?Fs) -<* ?Fx =>
+      let pF := constr:(_ : @Provide Fx F) in
+      let rest := constr:(ltac:(pe_build) : Fs -<* Fx) in
+      exact (@pe_cons Fx F Fs pF rest)
+  end.
+
+#[global] Hint Extern 501 (ProvideEach _ _) =>
+  pe_build : typeclass_instances.
 
 
 (** Another example of general-purpose effect we can define is the [STORE s]
