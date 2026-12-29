@@ -778,24 +778,24 @@ Lemma freer_contractprod_liftl {MF : freerMonad F} (m : MF U) :
   (cf -*- cg |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) =
   hoare_fst (cf |~ m).
 Proof.
-rewrite freer_to_hoare_component.
-apply: esym; apply: (denote_unique _ _
-  (fun X (m : MF X) => hoare_fst (S2 := SG) (cf |~ m))).
-- by move=> X x; rewrite /freer_to_hoare denote_ret hoare_fst_ret.
-- by move=> X Y m' f; rewrite /freer_to_hoare denote_bind hoare_fst_bind.
-- by move=> X cmd; rewrite /ptrigger !to_hoare_triggerE prod_triggerl.
+rewrite freer_to_hoare_component /freer_to_hoare.
+rewrite (denote_morphism (e := @hoare_fst SF SG)).
+- by move=> X; apply: boolp.funext=> x; exact: hoare_fst_ret.
+- by move=> X Y m' f; rewrite hoare_fst_bind.
+congr (denote _ _ U m); apply: functional_extensionality_dep=> X.
+by apply: boolp.funext=> cmd; rewrite /ptrigger denote_trigger prod_triggerl.
 Qed.
 
 Lemma freer_contractprod_liftr {MG : freerMonad G} (m : MG U) :
   (cf -*- cg |~ denote M (fun X (cmd : G X) => ptrigger cmd) U m) =
   hoare_snd (cg |~ m).
 Proof.
-rewrite freer_to_hoare_component.
-apply: esym; apply: (denote_unique _ _
-  (fun X (m : MG X) => hoare_snd (S1 := SF) (cg |~ m))).
-- by move=> X x; rewrite /freer_to_hoare denote_ret hoare_snd_ret.
-- by move=> X Y m' f; rewrite /freer_to_hoare denote_bind hoare_snd_bind.
-- by move=> X cmd; rewrite /ptrigger !to_hoare_triggerE prod_triggerr.
+rewrite freer_to_hoare_component /freer_to_hoare.
+rewrite (denote_morphism (e := @hoare_snd SF SG)).
+- by move=> X; apply: boolp.funext=> x; exact: hoare_snd_ret.
+- by move=> X Y m' f; rewrite hoare_snd_bind.
+congr (denote _ _ U m); apply: functional_extensionality_dep=> X.
+by apply: boolp.funext=> cmd; rewrite /ptrigger denote_trigger prod_triggerr.
 Qed.
 
 End contractprod_correspondance.

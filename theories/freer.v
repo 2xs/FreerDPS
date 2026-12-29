@@ -6,7 +6,7 @@
 Local Close Scope nat_scope.
 From mathcomp Require Import boot order.
 From mathcomp Require Import boolp functions.
-From monae Require Import hierarchy.
+From monae Require Import hierarchy monad_transformer.
 From FreerDPS Require Import init monae_extra effect.
 From HB Require Import structures.
 
@@ -177,6 +177,20 @@ End freer.
 End Freer.
 HB.export Freer.
 
+Lemma denote_morphism {F : effect} {M : freerMonad F} (N N' : monad)
+    (e : N ~~> N') :
+  MonadMLaws.ret e -> MonadMLaws.bind e ->
+  forall (h : F ~~> N) (A : UU0) (p : M A),
+  e A (denote N h A p) = denote N' (fun X cmd => e X (h X cmd)) A p.
+Proof.
+move=> eret ebind h A p.
+apply: (denote_unique N' _ (fun X m => e X (denote N h X m)))=>
+  [X x | X Y m f | X cmd].
+- by rewrite denote_ret -[in RHS](eret X).
+- by rewrite denote_bind ebind.
+- by rewrite denote_trigger.
+Qed.
+
 Lemma denote_if : forall (F : effect) (M : freerMonad F) (cm : monad)
    (h : F ~~> cm) X (m m' : M X) b,
   denote cm h X (if b then m else m') =
@@ -236,12 +250,8 @@ Proof. by []. Qed.
 
 Lemma denote_ind (A : UU0) (p : M A) : P (denote N handler A p).
 Proof.
-have <- := @denote_unique Fx M N handler
-  (fun X m => sval (denote acto_monad h X m)).
-- by move=> X x; rewrite denote_ret.
-- by move=> X Y m f; rewrite denote_bind sval_bind.
-- by move=> X cmd; rewrite denote_trigger.
-exact: svalP.
+by move: (svalP (denote acto_monad h A p));
+  rewrite (denote_morphism (e := fun X (m : acto_monad X) => sval m)).
 Qed.
 End denote_ind.
 Arguments denote_ind [Fx M N handler P] _ _ _ [A] p.
@@ -291,17 +301,9 @@ Let h : Fx ~~> acto_monad :=
 Lemma denote_ind2 (A : UU0) (p : M A) :
   P (denote N1 handler1 A p) (denote N2 handler2 A p).
 Proof.
-have <- := denote_unique N1 handler1
-  (fun X m => (sval (denote acto_monad h X m)).1).
-- by move=> X x; rewrite denote_ret.
-- by move=> X Y m f; rewrite denote_bind.
-- by move=> X cmd; rewrite denote_trigger.
-have <- := denote_unique N2 handler2
-  (fun X m => (sval (denote acto_monad h X m)).2).
-- by move=> X x; rewrite denote_ret.
-- by move=> X Y m f; rewrite denote_bind.
-- by move=> X cmd; rewrite denote_trigger.
-exact: svalP (denote acto_monad h A p).
+move: (svalP (denote acto_monad h A p)).
+rewrite (denote_morphism (e := fun X (m : acto_monad X) => (sval m).1)) //.
+by rewrite (denote_morphism (e := fun X (m : acto_monad X) => (sval m).2)).
 Qed.
 End denote_ind2.
 Arguments denote_ind2 [Fx M N1 N2 handler1 handler2 P] _ _ _ [A] p.
@@ -311,17 +313,9 @@ Lemma denote_pair {Fx : effect} {M : freerMonad Fx} (N1 N2 : monad)
   denote (prod_monad N1 N2) (fun X cmd => (h1 X cmd, h2 X cmd)) A p =
   (denote N1 h1 A p, denote N2 h2 A p).
 Proof.
-rewrite [LHS]surjective_pairing; congr pair.
-  apply: (denote_unique N1 h1 (fun X m => (denote (prod_monad N1 N2)
-    (fun X cmd => (h1 X cmd, h2 X cmd)) X m).1)).
-  - by move=> X x; rewrite denote_ret.
-  - by move=> X Y m f; rewrite denote_bind.
-  - by move=> X cmd; rewrite denote_trigger.
-apply: (denote_unique N2 h2 (fun X m => (denote (prod_monad N1 N2)
-  (fun X cmd => (h1 X cmd, h2 X cmd)) X m).2)).
-- by move=> X x; rewrite denote_ret.
-- by move=> X Y m f; rewrite denote_bind.
-- by move=> X cmd; rewrite denote_trigger.
+by rewrite [LHS]surjective_pairing
+  (denote_morphism (e := fun X (m : prod_monad N1 N2 X) => m.1)) //
+  (denote_morphism (e := fun X (m : prod_monad N1 N2 X) => m.2)).
 Qed.
 
 Lemma denote_fusion {F Fx : effect} {MF : freerMonad F} {M : freerMonad Fx}
@@ -329,10 +323,7 @@ Lemma denote_fusion {F Fx : effect} {MF : freerMonad F} {M : freerMonad Fx}
   denote N h A (denote M k A m) =
   denote N (fun X cmd => denote N h X (k X cmd)) A m.
 Proof.
-apply: (denote_unique N _ (fun X m => denote N h X (denote M k X m))).
-- by move=> X x; rewrite !denote_ret.
-- by move=> X Y m' f; rewrite !denote_bind.
-- by move=> X cmd; rewrite denote_trigger.
+by apply/denote_morphism/denote_bind=> X; exact/funext/denote_ret.
 Qed.
 
 Lemma denote_retry_until {Fx : effect} {M : freerMonad Fx} {N : monad}
