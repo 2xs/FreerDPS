@@ -130,3 +130,29 @@ have [? post2] := correct_component_denote ok2 inv2 pre1.
 split=> // ?? /post2 [s] [/post1] [???].
 by split=> //; exists s.
 Qed.
+
+(** * Horizontal Composition *)
+
+Definition hcomp {F G : effect} {M : UU0 -> UU0} (hf : F ~~> M)
+    (hg : G ~~> M) : eplus F G ~~> M :=
+  fun X cmd => match cmd with
+  | in_left cmd => hf X cmd
+  | in_right cmd => hg X cmd
+  end.
+
+Lemma correct_component_hcomp {Fx F G Fout : effect} `{Fout -<? Fx}
+    {M : freerMonad Fx} {Sin Sout : Type}
+    (compo1 : component (M := M) F Fx) (compo2 : component (M := M) G Fx)
+    (cf : contract F Sin) (cg : contract G Sin) (cout : contract Fout Sout)
+    (rel_inv : Sin -> Sout -> Prop) :
+  correct_component compo1 cf cout rel_inv ->
+  correct_component compo2 cg cout rel_inv ->
+  correct_component (M := M) (hcomp compo1 compo2)
+    (cf -^- cg : contract (eplus F G) Sin) cout rel_inv.
+Proof.
+move=> ok1 ok2 sin sout inv T [cmd|cmd] /= req.
+- have [pre1 post1] := ok1 sin sout inv T cmd req.
+  by split=> // t sout' /post1 [prom inv'].
+- have [pre2 post2] := ok2 sin sout inv T cmd req.
+  by split=> // t sout' /post2 [prom inv'].
+Qed.
