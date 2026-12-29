@@ -21,7 +21,6 @@ Lemma get_put_bind (S : UU0) {M : stateMonad S} {A : UU0} (m : M A) :
   get >>= (fun s => put s >> m) = m.
 Proof. by rewrite -bindA getput bindskipf. Qed.
 
-(** The product of two monads, componentwise. *)
 Section prod_monad.
 Context (N1 N2 : monad).
 

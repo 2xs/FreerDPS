@@ -306,7 +306,6 @@ Qed.
 End denote_ind2.
 Arguments denote_ind2 [Fx M N1 N2 handler1 handler2 P] _ _ _ [A] p.
 
-(** Denoting with a pair of handlers gives the pair of the denotations. *)
 Lemma denote_pair {Fx : effect} {M : freerMonad Fx} (N1 N2 : monad)
     (h1 : Fx ~~> N1) (h2 : Fx ~~> N2) (A : UU0) (p : M A) :
   denote (prod_monad N1 N2) (fun X cmd => (h1 X cmd, h2 X cmd)) A p =

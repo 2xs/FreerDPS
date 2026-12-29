@@ -448,6 +448,40 @@ Proof. by rewrite to_hoare_triggerE /= provided_calleeP. Qed.
 
 End contract_trigger_helpers.
 
+(* Frame rule machinery *)
+(* TODO: DELETE ME PLEASE*)
+Module frame_rule.
+Module Export SyntaxFreer.
+
+Inductive fSyntax {F : effect} : Type -> Type :=
+| ret : forall A, A -> fSyntax A
+| bind : forall B A, fSyntax B -> (B -> fSyntax A) -> fSyntax A
+| trigger : forall A, F A -> fSyntax A.
+
+Fixpoint fSem {Fx F : effect} `{F -< Fx} {M : freerMonad Fx} {A}
+    (m : @fSyntax F A) : M A :=
+  match m with
+  | ret A a => Ret a
+  | bind A B m f => fSem m >>= (fSem \o f)
+  | trigger A cmd => ptrigger cmd
+  end.
+
+Abbreviation freerSyntax := fSyntax.
+Abbreviation frRet := ret.
+Abbreviation frBind := bind.
+Abbreviation frTrigger := trigger.
+Abbreviation freerSem := fSem.
+End SyntaxFreer.
+
+(** A witness records that a program uses only one of the two effects. *)
+(* TODO: Delete me please *)
+Section split_effects.
+Context {Fx F : effect} `{F -< Fx}.
+Context {M : freerMonad Fx} {A : UU0}.
+
+Definition providesOnlyF (n : M A) := {m | freerSem (F := F) m = n}.
+End split_effects.
+
 (** On a command of the member [i], the shared contract is the contract
     of [i]. *)
 Section shared_member.
@@ -482,6 +516,43 @@ Qed.
 
 End shared_member.
 
+(* TODO: Delete me please *)
+Section contract_correspondance.
+Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}
+  {T : Type} {U : UU0} (cf : contract F T) (cg : contract G T).
+
+Lemma freer_contract_left (m : M U) :
+  providesOnlyF (F:=F) m -> (cf -^- cg |~ m) = (cf |~ m).
+Proof.
+rewrite /freer_to_hoare.
+case=> syntax; elim: syntax m=>
+    [X x m <- | X Y prefix IHprefix suffix IHsuffix m <- | X cmd m <-] /=.
+- by rewrite !denote_ret.
+- rewrite !denote_bind.
+  under eq_bind=> x do rewrite !compE (IHsuffix x) //=.
+  by rewrite IHprefix.
+- rewrite !denote_trigger (shared_injE (cf -^- cg) (i := @Ordinal 2 0 isT)).
+  by rewrite /hoare_of_contract /gen_requirement /gen_state_update
+    /gen_promise /= !injK_Some.
+Qed.
+
+Lemma freer_contract_right (m : M U) :
+  providesOnlyF (F:=G) m -> (cf -^- cg |~ m) = (cg |~ m).
+Proof.
+rewrite /freer_to_hoare.
+case=> syntax; elim: syntax m=>
+    [X x m <- | X Y prefix IHprefix suffix IHsuffix m <- | X cmd m <-] /=.
+- by rewrite !denote_ret.
+- rewrite !denote_bind.
+  under eq_bind=> x do rewrite !compE (IHsuffix x) //=.
+  by rewrite IHprefix.
+- rewrite !denote_trigger (shared_injE (cf -^- cg) (i := @Ordinal 2 1 isT)).
+  by rewrite /hoare_of_contract /gen_requirement /gen_state_update
+    /gen_promise /= !injK_Some.
+Qed.
+
+End contract_correspondance.
+
 Section contract_lift.
 Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}
   {T : Type} {U : UU0} (cf : contract F T) (cg : contract G T).
@@ -497,6 +568,27 @@ Lemma freer_contract_liftr {MG : freerMonad G} (m : MG U) :
 Proof. exact: (freer_shared_lift (cf -^- cg) (i := @Ordinal 2 1 isT)). Qed.
 
 End contract_lift.
+
+(* TODO: Delete me please *)
+Section syntax_inclusion.
+Context {Fx F G : effect} `{F -< G} `{G -< Fx}.
+Context {M : freerMonad Fx} {A : Type}.
+
+Lemma providesOnlyFT (m : M A) :
+  providesOnlyF (F:=F) m -> providesOnlyF (F:=G) m.
+Proof.
+case=> syntax <-.
+elim: syntax=>
+    [X x | X Y prefix [prefix' prefixE] suffix IHsuffix | X cmd].
+- by exists (frRet x).
+- exists (frBind prefix' (fun x=> sval (IHsuffix x))).
+  rewrite /= prefixE.
+  congr (_ >>= _).
+  apply: boolp.funext=> x.
+  exact: svalP (IHsuffix x).
+- by exists (frTrigger (inj cmd)).
+Qed.
+End syntax_inclusion.
 
 Section lift_shared_contract.
 Context {Fx Fg F G : effect} `{[:: F; G] -<< Fg} `{Fg -< Fx}.
@@ -537,11 +629,20 @@ Qed.
 
 End shared_invariant.
 
-(** ** Product Contracts *)
+#[export] Hint Extern 0 (providesOnlyF _) =>
+  multimatch goal with
+  | inner : ?F -< ?Fx |- @providesOnlyF _ ?Fx _ _ _ _ =>
+      solve [by apply: (providesOnlyFT (F:=F))]
+  | inner : [:: ?F; ?G] -<< ?Fx
+      |- @providesOnlyF _ ?Fx _ _ _ _ =>
+      solve [by apply: (providesOnlyFT (F:=F))
+            | by apply: (providesOnlyFT (F:=G))]
+  end : core.
+End frame_rule.
+Export frame_rule.
 
-(** [hoare_fst h] runs [h] on the first component of the state, and leaves
-    the second one unchanged; [hoare_snd h] does the same on the second
-    component. *)
+Module contract_prod.
+
 Definition hoare_fst {S1 S2 : Type} {A : UU0} (h : hoare S1 A) :
     hoare (S1 * S2) A :=
   mk_hoare (fun s => pre h s.1) (fun s x s' => post h s.1 x s'.1 /\ s'.2 = s.2).
@@ -595,8 +696,6 @@ Qed.
 
 End hoare_frame.
 
-(** A program respecting [cf] and [ce] separately respects their
-    product. *)
 Section contractprod_pre.
 Context {Fx F E : effect} `{[:: F; E] -<* Fx} {M : freerMonad Fx}.
 Context {SF SE : Type} (cf : contract F SF) (ce : contract E SE).
@@ -632,7 +731,7 @@ Qed.
 
 End contractprod_pre.
 
-Section contractprod_lift.
+Section contractprod_correspondance.
 Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}.
 Context {SF SG : Type} {U : UU0} (cf : contract F SF) (cg : contract G SG).
 
@@ -658,8 +757,23 @@ apply: hoare_ext=> [s|[s1 s2] x [s1' s2']] /=; apply: propext; first tauto.
 by split=> [[[-> ->] [_ ?]] | [[-> ?] ->]].
 Qed.
 
-(** On a program over [F] (resp. [G]) lifted into [Fx], the product
-    contract runs the contract of [F] (resp. [G]) on its component. *)
+Lemma freer_contractprod_triggerl X (cmd : F X) :
+  (cf -*- cg |~ (ptrigger cmd : M X)) = hoare_fst (cf |~ (ptrigger cmd : M X)).
+Proof.
+rewrite /ptrigger !to_hoare_triggerE prod_triggerl; congr hoare_fst.
+rewrite /hoare_of_contract /gen_state_update /gen_requirement /gen_promise.
+by rewrite injK_Some.
+Qed.
+
+Lemma freer_contractprod_triggerr X (cmd : G X) :
+  (cf -*- cg |~ (ptrigger cmd : M X)) = hoare_snd (cg |~ (ptrigger cmd : M X)).
+Proof.
+rewrite /ptrigger !to_hoare_triggerE prod_triggerr; congr hoare_snd.
+rewrite /hoare_of_contract /gen_state_update /gen_requirement /gen_promise.
+by rewrite injK_Some.
+Qed.
+
+(** The same, for a program over [F] (resp. [G]) lifted into [Fx]. *)
 Lemma freer_contractprod_liftl {MF : freerMonad F} (m : MF U) :
   (cf -*- cg |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) =
   hoare_fst (cf |~ m).
@@ -684,7 +798,7 @@ apply: esym; apply: (denote_unique _ _
 - by move=> X cmd; rewrite /ptrigger !to_hoare_triggerE prod_triggerr.
 Qed.
 
-End contractprod_lift.
+End contractprod_correspondance.
 
 Section lift_contractprod.
 Context {Fx Fg F G : effect} `{[:: F; G] -<* Fg} `{Fg -< Fx}.
@@ -731,164 +845,5 @@ Qed.
 
 End prod_invariant.
 
-(* Frame rule machinery *)
-(* TODO: DELETE ME PLEASE*)
-Module frame_rule.
-Module Export SyntaxFreer.
-
-Inductive fSyntax {F : effect} : Type -> Type :=
-| ret : forall A, A -> fSyntax A
-| bind : forall B A, fSyntax B -> (B -> fSyntax A) -> fSyntax A
-| trigger : forall A, F A -> fSyntax A.
-
-Fixpoint fSem {Fx F : effect} `{F -< Fx} {M : freerMonad Fx} {A}
-    (m : @fSyntax F A) : M A :=
-  match m with
-  | ret A a => Ret a
-  | bind A B m f => fSem m >>= (fSem \o f)
-  | trigger A cmd => ptrigger cmd
-  end.
-
-Abbreviation freerSyntax := fSyntax.
-Abbreviation frRet := ret.
-Abbreviation frBind := bind.
-Abbreviation frTrigger := trigger.
-Abbreviation freerSem := fSem.
-End SyntaxFreer.
-
-(** A witness records that a program uses only one of the two effects. *)
-(* TODO: Delete me please *)
-Section split_effects.
-Context {Fx F : effect} `{F -< Fx}.
-Context {M : freerMonad Fx} {A : UU0}.
-
-Definition providesOnlyF (n : M A) := {m | freerSem (F := F) m = n}.
-End split_effects.
-
-(* TODO: Delete me please *)
-Section contract_correspondance.
-Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}
-  {T : Type} {U : UU0} (cf : contract F T) (cg : contract G T).
-
-Lemma freer_contract_left (m : M U) :
-  providesOnlyF (F:=F) m -> (cf -^- cg |~ m) = (cf |~ m).
-Proof.
-rewrite /freer_to_hoare.
-case=> syntax; elim: syntax m=>
-    [X x m <- | X Y prefix IHprefix suffix IHsuffix m <- | X cmd m <-] /=.
-- by rewrite !denote_ret.
-- rewrite !denote_bind.
-  under eq_bind=> x do rewrite !compE (IHsuffix x) //=.
-  by rewrite IHprefix.
-- rewrite !denote_trigger (shared_injE (cf -^- cg) (i := @Ordinal 2 0 isT)).
-  by rewrite /hoare_of_contract /gen_requirement /gen_state_update
-    /gen_promise /= !injK_Some.
-Qed.
-
-Lemma freer_contract_right (m : M U) :
-  providesOnlyF (F:=G) m -> (cf -^- cg |~ m) = (cg |~ m).
-Proof.
-rewrite /freer_to_hoare.
-case=> syntax; elim: syntax m=>
-    [X x m <- | X Y prefix IHprefix suffix IHsuffix m <- | X cmd m <-] /=.
-- by rewrite !denote_ret.
-- rewrite !denote_bind.
-  under eq_bind=> x do rewrite !compE (IHsuffix x) //=.
-  by rewrite IHprefix.
-- rewrite !denote_trigger (shared_injE (cf -^- cg) (i := @Ordinal 2 1 isT)).
-  by rewrite /hoare_of_contract /gen_requirement /gen_state_update
-    /gen_promise /= !injK_Some.
-Qed.
-
-End contract_correspondance.
-
-(* TODO: Delete me please *)
-Section syntax_inclusion.
-Context {Fx F G : effect} `{F -< G} `{G -< Fx}.
-Context {M : freerMonad Fx} {A : Type}.
-
-Lemma providesOnlyFT (m : M A) :
-  providesOnlyF (F:=F) m -> providesOnlyF (F:=G) m.
-Proof.
-case=> syntax <-.
-elim: syntax=>
-    [X x | X Y prefix [prefix' prefixE] suffix IHsuffix | X cmd].
-- by exists (frRet x).
-- exists (frBind prefix' (fun x=> sval (IHsuffix x))).
-  rewrite /= prefixE.
-  congr (_ >>= _).
-  apply: boolp.funext=> x.
-  exact: svalP (IHsuffix x).
-- by exists (frTrigger (inj cmd)).
-Qed.
-End syntax_inclusion.
-
-Section contractprod_correspondance.
-Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}.
-Context {SF SG : Type} {U : UU0} (cf : contract F SF) (cg : contract G SG).
-
-Let prod_triggerl X (cmd : F X) :
-  hoare_of_contract (cf -*- cg) (inj (Fx := Fx) cmd) =
-  hoare_fst (mk_hoare (fun s => requirement cf s cmd)
-    (fun s x s' => s' = state_update cf s cmd x /\ promise cf s cmd x)).
-Proof.
-rewrite /hoare_of_contract /contractprod /=.
-rewrite /gen_state_update /gen_requirement /gen_promise /= injK_Some injK_None.
-apply: hoare_ext=> [s|[s1 s2] x [s1' s2']] /=; apply: propext; first tauto.
-by split=> [[[-> ->] [? _]] | [[-> ?] ->]].
-Qed.
-
-Let prod_triggerr X (cmd : G X) :
-  hoare_of_contract (cf -*- cg) (inj (Fx := Fx) cmd) =
-  hoare_snd (mk_hoare (fun s => requirement cg s cmd)
-    (fun s x s' => s' = state_update cg s cmd x /\ promise cg s cmd x)).
-Proof.
-rewrite /hoare_of_contract /contractprod /=.
-rewrite /gen_state_update /gen_requirement /gen_promise /= injK_Some injK_None.
-apply: hoare_ext=> [s|[s1 s2] x [s1' s2']] /=; apply: propext; first tauto.
-by split=> [[[-> ->] [_ ?]] | [[-> ?] ->]].
-Qed.
-
-Lemma freer_contractprod_left (m : M U) :
-  providesOnlyF (F:=F) m -> (cf -*- cg |~ m) = hoare_fst (cf |~ m).
-Proof.
-rewrite /freer_to_hoare.
-case=> syntax; elim: syntax m=>
-    [X x m <- | X Y prefix IHprefix suffix IHsuffix m <- | X cmd m <-] /=.
-- by rewrite !denote_ret hoare_fst_ret.
-- rewrite !denote_bind hoare_fst_bind.
-  under eq_bind=> x do rewrite !compE (IHsuffix x) //=.
-  by rewrite IHprefix.
-- rewrite !denote_trigger prod_triggerl; congr hoare_fst.
-  rewrite /hoare_of_contract /gen_state_update /gen_requirement /gen_promise.
-  by rewrite injK_Some.
-Qed.
-
-Lemma freer_contractprod_right (m : M U) :
-  providesOnlyF (F:=G) m -> (cf -*- cg |~ m) = hoare_snd (cg |~ m).
-Proof.
-rewrite /freer_to_hoare.
-case=> syntax; elim: syntax m=>
-    [X x m <- | X Y prefix IHprefix suffix IHsuffix m <- | X cmd m <-] /=.
-- by rewrite !denote_ret hoare_snd_ret.
-- rewrite !denote_bind hoare_snd_bind.
-  under eq_bind=> x do rewrite !compE (IHsuffix x) //=.
-  by rewrite IHprefix.
-- rewrite !denote_trigger prod_triggerr; congr hoare_snd.
-  rewrite /hoare_of_contract /gen_state_update /gen_requirement /gen_promise.
-  by rewrite injK_Some.
-Qed.
-
-End contractprod_correspondance.
-
-#[export] Hint Extern 0 (providesOnlyF _) =>
-  multimatch goal with
-  | inner : ?F -< ?Fx |- @providesOnlyF _ ?Fx _ _ _ _ =>
-      solve [by apply: (providesOnlyFT (F:=F))]
-  | inner : [:: ?F; ?G] -<< ?Fx
-      |- @providesOnlyF _ ?Fx _ _ _ _ =>
-      solve [by apply: (providesOnlyFT (F:=F))
-            | by apply: (providesOnlyFT (F:=G))]
-  end : core.
-End frame_rule.
-Export frame_rule.
+End contract_prod.
+Export contract_prod.

@@ -233,8 +233,8 @@ Lemma dram_trigger_pre {A : Type} (cmd : DRAM A) (view : memory_view)
     (lock : bool) :
   pre (mem_specs |~ (ptrigger cmd : M A)) (view, lock).
 Proof.
-rewrite freer_contractprod_left; first by exists (frTrigger cmd).
-by rewrite /= pre_to_hoare_triggerP.
+apply: pre_to_hoare_contractprod; first by rewrite pre_to_hoare_triggerP.
+by rewrite to_hoare_triggerE /= /gen_requirement; case: prj.
 Qed.
 
 Lemma dram_trigger_post {A : Type} (cmd : DRAM A) (view : memory_view)
@@ -242,7 +242,7 @@ Lemma dram_trigger_post {A : Type} (cmd : DRAM A) (view : memory_view)
   post (mem_specs |~ (ptrigger cmd : M A)) (view, lock) x s' ->
   s' = (update_dram_view view cmd x, lock) /\ dram_promise view cmd x.
 Proof.
-rewrite freer_contractprod_left; first by exists (frTrigger cmd).
+rewrite freer_contractprod_triggerl.
 by case: s'=> v l /= [/post_to_hoare_triggerP [-> ?] ->].
 Qed.
 
@@ -267,8 +267,8 @@ Qed.
 Lemma get_lock_pre (view : memory_view) (lock : bool) :
   pre (mem_specs |~ (iget : M bool)) (view, lock).
 Proof.
-rewrite freer_contractprod_right; first by exists (frTrigger Get).
-by rewrite /= pre_to_hoare_triggerP.
+apply: pre_to_hoare_contractprod; last by rewrite pre_to_hoare_triggerP.
+by rewrite to_hoare_triggerE /= /gen_requirement; case: prj.
 Qed.
 
 Lemma get_lock_post (view : memory_view) (lock reg : bool)
@@ -276,7 +276,7 @@ Lemma get_lock_post (view : memory_view) (lock reg : bool)
   post (mem_specs |~ (iget : M bool)) (view, lock) reg s' ->
   reg = lock /\ s' = (view, lock).
 Proof.
-rewrite freer_contractprod_right; first by exists (frTrigger Get).
+rewrite freer_contractprod_triggerr.
 by case: s'=> v l /= [/post_to_hoare_triggerP [-> <-] ->].
 Qed.
 

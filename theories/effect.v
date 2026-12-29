@@ -264,8 +264,6 @@ Proof. by constructor=> A cmd /=; rewrite !injK_Some injK_None. Defined.
 
 Inductive eempty : effect := .
 
-(** [Fs -<* Fx]: [Fx] provides every effect of the list [Fs].  Two members
-    may be the same effect. *)
 Class ProvideEach (Fx : effect) (Fs : seq effect) : Type := {
   sp_prov : forall i : 'I_(size Fs), nth eempty Fs i -< Fx }.
 Arguments sp_prov {Fx Fs} _ _.
@@ -275,7 +273,6 @@ Notation "Fs -<* Fx" := (ProvideEach Fx Fs)
 
 #[global] Hint Mode ProvideEach - - : typeclass_instances.
 
-(** [Fs -<< Fx]: moreover, any two members are distinguished. *)
 Class StrictProvide (Fx : effect) (Fs : seq effect) : Type := {
   sp_each ::> Fs -<* Fx ;
   sp_dist : forall i j : 'I_(size Fs), i != j ->
@@ -363,7 +360,6 @@ Ltac sp_index F Fs :=
   | _ :: ?r => let n := sp_index F r in constr:(S n)
   end.
 
-(** [F] is a member of a composite in the context. *)
 Ltac find_provide_from_strict :=
   match goal with
   | sp : ?Fs -<< ?FX |- @Provide ?FX ?F =>
@@ -373,7 +369,6 @@ Ltac find_provide_from_strict :=
       let i := sp_index F Fs in exact (sp_prov pe (@Ordinal (size Fs) i isT))
   end.
 
-(** [F] lies below a member of a composite in the context. *)
 Ltac sp_through_members pe FX F Fs r k :=
   lazymatch r with
   | ?G :: ?r' =>
