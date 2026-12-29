@@ -202,7 +202,7 @@ Coercion shared : contracts >-> contract.
 
 Infix "-^-" := ccons (at level 20, right associativity) : contract_scope.
 
-Definition contractprod {Fx F E : effect} `{[:: F; E] -<< Fx}
+Definition contractprod {Fx F E : effect} `{[:: F; E] -<* Fx}
     {SF SE : Type}
     (ci : contract F SF) (cj : contract E SE)
   : contract Fx (SF * SE) :=

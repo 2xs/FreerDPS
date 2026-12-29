@@ -306,6 +306,25 @@ Qed.
 End denote_ind2.
 Arguments denote_ind2 [Fx M N1 N2 handler1 handler2 P] _ _ _ [A] p.
 
+(** Denoting with a pair of handlers gives the pair of the denotations. *)
+Lemma denote_pair {Fx : effect} {M : freerMonad Fx} (N1 N2 : monad)
+    (h1 : Fx ~~> N1) (h2 : Fx ~~> N2) (A : UU0) (p : M A) :
+  denote (prod_monad N1 N2) (fun X cmd => (h1 X cmd, h2 X cmd)) A p =
+  (denote N1 h1 A p, denote N2 h2 A p).
+Proof.
+rewrite [LHS]surjective_pairing; congr pair.
+  apply: (denote_unique N1 h1 (fun X m => (denote (prod_monad N1 N2)
+    (fun X cmd => (h1 X cmd, h2 X cmd)) X m).1)).
+  - by move=> X x; rewrite denote_ret.
+  - by move=> X Y m f; rewrite denote_bind.
+  - by move=> X cmd; rewrite denote_trigger.
+apply: (denote_unique N2 h2 (fun X m => (denote (prod_monad N1 N2)
+  (fun X cmd => (h1 X cmd, h2 X cmd)) X m).2)).
+- by move=> X x; rewrite denote_ret.
+- by move=> X Y m f; rewrite denote_bind.
+- by move=> X cmd; rewrite denote_trigger.
+Qed.
+
 Lemma denote_fusion {F Fx : effect} {MF : freerMonad F} {M : freerMonad Fx}
     (N : monad) (k : F ~~> M) (h : Fx ~~> N) (A : UU0) (m : MF A) :
   denote N h A (denote M k A m) =

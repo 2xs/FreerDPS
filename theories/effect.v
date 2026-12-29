@@ -367,7 +367,8 @@ Ltac sp_index F Fs :=
 Ltac find_provide_from_strict :=
   match goal with
   | sp : ?Fs -<< ?FX |- @Provide ?FX ?F =>
-      let i := sp_index F Fs in exact (sp_prov sp (@Ordinal (size Fs) i isT))
+      let i := sp_index F Fs in
+      exact (sp_prov (sp_each sp) (@Ordinal (size Fs) i isT))
   | pe : ?Fs -<* ?FX |- @Provide ?FX ?F =>
       let i := sp_index F Fs in exact (sp_prov pe (@Ordinal (size Fs) i isT))
   end.
