@@ -71,12 +71,12 @@ Lemma pre_lossy_client T (cmd : CLIENT T) ns :
   pre (lossy_contract |~ cl cmd) ns.
 Proof.
 case: cmd=> /=; last first.
-  rewrite freer_contract_left // freer_contract_prodT freer_contract_left //.
+  rewrite freer_contract_left // freer_sharedT freer_contract_left //.
   exact: (pre_client AWAIT).
-rewrite freer_to_hoare_bindE freer_contract_left // freer_contract_prodT.
+rewrite freer_to_hoare_bindE freer_contract_left // freer_sharedT.
 rewrite freer_contract_left //; split; first exact: (pre_client ASK).
 move=> _ ns1 /post_sendP ->.
-rewrite freer_contract_right // freer_contract_prodT.
+rewrite freer_contract_right // freer_sharedT.
 by apply: pre_transmit;
   rewrite /= /holds_packet fill_queue_slot /nilp size_rcons.
 Qed.
@@ -93,15 +93,15 @@ Lemma pre_lossy_server T (cmd : SERVER T) ns :
   pre (lossy_contract |~ sv cmd) ns.
 Proof.
 case: cmd=> /=; rewrite freer_to_hoare_bindE.
-rewrite freer_contract_left // freer_contract_prodT freer_contract_right //.
+rewrite freer_contract_left // freer_sharedT freer_contract_right //.
 split; first by rewrite pre_recv.
 move=> [[]|] * /=; [|by rewrite pre_ret..].
 rewrite freer_to_hoare_bindE; split; last by move=> *; rewrite pre_ret.
 rewrite freer_to_hoare_bindE freer_contract_left //.
-rewrite freer_contract_prodT freer_contract_right //.
+rewrite freer_sharedT freer_contract_right //.
 split; first by rewrite pre_send.
 move=> _ ns2 /post_sendP ->.
-rewrite freer_contract_right // freer_contract_prodT.
+rewrite freer_contract_right // freer_sharedT.
 by apply: pre_transmit;
   rewrite /= /holds_packet fill_queue_slot /nilp size_rcons.
 Qed.
@@ -119,16 +119,16 @@ Lemma lossy_ask_run ns u ns' :
   ns' = fill_queue (Client, Server) Ping ns \/
   ns' = drop_last (Client, Server) (fill_queue (Client, Server) Ping ns).
 Proof.
-rewrite freer_to_hoare_bindE freer_contract_left // freer_contract_prodT.
+rewrite freer_to_hoare_bindE freer_contract_left // freer_sharedT.
 rewrite freer_contract_left //; case=> -[] [ns1] [/post_sendP ->].
-by rewrite freer_contract_right // freer_contract_prodT=> /post_transmit.
+by rewrite freer_contract_right // freer_sharedT=> /post_transmit.
 Qed.
 
 Lemma lossy_answer_run ns r ns' :
   post (lossy_contract |~ cl AWAIT) ns r ns' ->
   ns' = consume_queue (Server, Client) ns.
 Proof.
-rewrite /= freer_contract_left // freer_contract_prodT.
+rewrite /= freer_contract_left // freer_sharedT.
 rewrite freer_contract_left // freer_to_hoare_bindE.
 case=> + [ns1] [/post_recvP [-> _]].
 by case=> [[]|]; rewrite post_ret=> -[_ <-].
@@ -143,13 +143,13 @@ Lemma lossy_serve_run ns r ns' :
       (fill_queue (Server, Client) Pong (consume_queue (Client, Server) ns))
   else ns' = consume_queue (Client, Server) ns.
 Proof.
-rewrite freer_to_hoare_bindE freer_contract_left // freer_contract_prodT.
+rewrite freer_to_hoare_bindE freer_contract_left // freer_sharedT.
 rewrite freer_contract_right //; case=> + [ns1] [/post_recvP [-> _]].
 case=> [[]|] /=; [|by rewrite post_ret=> -[<- <-]..].
 rewrite freer_to_hoare_bindE; case=> -[] [ns2] [+ /post_ret [<- <-]].
-rewrite freer_to_hoare_bindE freer_contract_left // freer_contract_prodT.
+rewrite freer_to_hoare_bindE freer_contract_left // freer_sharedT.
 rewrite freer_contract_right //; case=> -[] [ns3] [/post_sendP ->].
-by rewrite freer_contract_right // freer_contract_prodT=> /post_transmit.
+by rewrite freer_contract_right // freer_sharedT=> /post_transmit.
 Qed.
 
 Local Abbreviation lossy_round := (round_with cl sv).

@@ -596,7 +596,7 @@ Context {M : freerMonad Fx} {T : Type} {U : Type}.
 Variables (cf : contract F T) (cg : contract G T).
 
 (* allows to go through an effect indirection *)
-Lemma freer_contract_prodT (m : M U) :
+Lemma freer_sharedT (m : M U) :
   ((cf -^- cg : contract Fg T) |~ m) =
   ((cf -^- cg : contract Fx T) |~ m).
 Proof.
@@ -640,3 +640,221 @@ End shared_invariant.
   end : core.
 End frame_rule.
 Export frame_rule.
+
+Module contract_prod.
+
+Definition hoare_fst {S1 S2 : Type} {A : UU0} (h : hoare S1 A) :
+    hoare (S1 * S2) A :=
+  mk_hoare (fun s => pre h s.1) (fun s x s' => post h s.1 x s'.1 /\ s'.2 = s.2).
+
+Definition hoare_snd {S1 S2 : Type} {A : UU0} (h : hoare S2 A) :
+    hoare (S1 * S2) A :=
+  mk_hoare (fun s => pre h s.2) (fun s x s' => post h s.2 x s'.2 /\ s'.1 = s.1).
+
+Section hoare_frame.
+Context {S1 S2 : Type}.
+
+Lemma hoare_fst_ret {A : UU0} (x : A) :
+  hoare_fst (S2 := S2) (Ret x : hoare S1 A) = Ret x.
+Proof.
+apply: hoare_ext=> [//|[s1 s2] y [s1' s2']] /=; apply: propext.
+by split=> [[[-> ->] ->] | [-> [-> ->]]].
+Qed.
+
+Lemma hoare_fst_bind {A B : UU0} (m : hoare S1 A) (f : A -> hoare S1 B) :
+  hoare_fst (S2 := S2) (m >>= f) =
+  hoare_fst m >>= fun x => hoare_fst (f x).
+Proof.
+apply: hoare_ext=> [[s1 s2]|[s1 s2] y [s1' s2']] /=; apply: propext.
+- split=> -[pre_m post_m]; split=> // x.
+    by move=> [t1 t2] /= [/post_m].
+  by move=> t1 /(fun run => post_m x (t1, s2) (conj run erefl)).
+- split=> [[[x [t1 [run1 run2]]] ->] | [x [[t1 t2] [[run1 ->] [run2 ->]]]]].
+    by exists x, (t1, s2).
+  by split=> //; exists x, t1.
+Qed.
+
+Lemma hoare_snd_ret {A : UU0} (x : A) :
+  hoare_snd (S1 := S1) (Ret x : hoare S2 A) = Ret x.
+Proof.
+apply: hoare_ext=> [//|[s1 s2] y [s1' s2']] /=; apply: propext.
+by split=> [[[-> ->] ->] | [-> [-> ->]]].
+Qed.
+
+Lemma hoare_snd_bind {A B : UU0} (m : hoare S2 A) (f : A -> hoare S2 B) :
+  hoare_snd (S1 := S1) (m >>= f) =
+  hoare_snd m >>= fun x => hoare_snd (f x).
+Proof.
+apply: hoare_ext=> [[s1 s2]|[s1 s2] y [s1' s2']] /=; apply: propext.
+- split=> -[pre_m post_m]; split=> // x.
+    by move=> [t1 t2] /= [/post_m].
+  by move=> t2 /(fun run => post_m x (s1, t2) (conj run erefl)).
+- split=> [[[x [t2 [run1 run2]]] ->] | [x [[t1 t2] [[run1 ->] [run2 ->]]]]].
+    by exists x, (s1, t2).
+  by split=> //; exists x, t2.
+Qed.
+
+End hoare_frame.
+
+Section contractprod_pre.
+Context {Fx F E : effect} `{[:: F; E] -<* Fx} {M : freerMonad Fx}.
+Context {SF SE : Type} (cf : contract F SF) (ce : contract E SE).
+
+Let h : Fx ~~> prod_monad (hoare SF) (hoare SE) :=
+  fun A cmd => (hoare_of_contract cf cmd, hoare_of_contract ce cmd).
+
+(** [h12] refines the pair [hp]: each product post projects to component
+    posts, and the product pre holds where both component pres hold. *)
+Let refines_pair X (h12 : hoare (SF * SE) X)
+    (hp : prod_monad (hoare SF) (hoare SE) X) :=
+  (forall s x s', post h12 s x s' ->
+    post hp.1 s.1 x s'.1 /\ post hp.2 s.2 x s'.2) /\
+  (forall s, pre hp.1 s.1 -> pre hp.2 s.2 -> pre h12 s).
+
+Let contractprod_refines (A : UU0) (p : M A) :
+  refines_pair (cf -*- ce |~ p) (denote _ h A p).
+Proof.
+rewrite /freer_to_hoare.
+elim/denote_ind2: _ => [X x | X Y h12 hp k12 kp [postH preH] IHk | X cmd].
+- by split=> // s y s' [<- <-].
+- split.
+    move=> s y s'' [x [s' [/postH [r1 r2] /(proj1 (IHk x)) [k1 k2]]]].
+    by split; exists x, s'.1 + exists x, s'.2.
+  move=> s [pre1 post1] [pre2 post2]; split; first exact: preH.
+  move=> x s' /postH [r1 r2].
+  exact: (proj2 (IHk x)) (post1 _ _ r1) (post2 _ _ r2).
+- rewrite /= /gen_requirement /gen_state_update /gen_promise /=.
+  by split=> [s x s' [-> [pf pe]] | s rf re].
+Qed.
+
+Lemma post_to_hoare_contractprod (A : UU0) (p : M A) s x s' :
+  post (cf -*- ce |~ p) s x s' ->
+  post (cf |~ p) s.1 x s'.1 /\ post (ce |~ p) s.2 x s'.2.
+Proof.
+by have := contractprod_refines p; rewrite denote_pair=> -[+ _]; apply.
+Qed.
+
+Lemma pre_to_hoare_contractprod (A : UU0) (p : M A) sf se :
+  pre (cf |~ p) sf -> pre (ce |~ p) se -> pre (cf -*- ce |~ p) (sf, se).
+Proof.
+by have := contractprod_refines p; rewrite denote_pair=> -[_ /(_ (sf, se))].
+Qed.
+
+End contractprod_pre.
+
+Section contractprod_correspondance.
+Context {Fx F G : effect} `{[:: F; G] -<< Fx} {M : freerMonad Fx}.
+Context {SF SG : Type} {U : UU0} (cf : contract F SF) (cg : contract G SG).
+
+Let prod_triggerl X (cmd : F X) :
+  hoare_of_contract (cf -*- cg) (inj (Fx := Fx) cmd) =
+  hoare_fst (mk_hoare (fun s => requirement cf s cmd)
+    (fun s x s' => s' = state_update cf s cmd x /\ promise cf s cmd x)).
+Proof.
+rewrite /hoare_of_contract /contractprod /=.
+rewrite /gen_state_update /gen_requirement /gen_promise /= injK_Some injK_None.
+apply: hoare_ext=> [s|[s1 s2] x [s1' s2']] /=; apply: propext; first tauto.
+by split=> [[[-> ->] [? _]] | [[-> ?] ->]].
+Qed.
+
+Let prod_triggerr X (cmd : G X) :
+  hoare_of_contract (cf -*- cg) (inj (Fx := Fx) cmd) =
+  hoare_snd (mk_hoare (fun s => requirement cg s cmd)
+    (fun s x s' => s' = state_update cg s cmd x /\ promise cg s cmd x)).
+Proof.
+rewrite /hoare_of_contract /contractprod /=.
+rewrite /gen_state_update /gen_requirement /gen_promise /= injK_Some injK_None.
+apply: hoare_ext=> [s|[s1 s2] x [s1' s2']] /=; apply: propext; first tauto.
+by split=> [[[-> ->] [_ ?]] | [[-> ?] ->]].
+Qed.
+
+Lemma freer_contractprod_triggerl X (cmd : F X) :
+  (cf -*- cg |~ (ptrigger cmd : M X)) = hoare_fst (cf |~ (ptrigger cmd : M X)).
+Proof.
+rewrite /ptrigger !to_hoare_triggerE prod_triggerl; congr hoare_fst.
+rewrite /hoare_of_contract /gen_state_update /gen_requirement /gen_promise.
+by rewrite injK_Some.
+Qed.
+
+Lemma freer_contractprod_triggerr X (cmd : G X) :
+  (cf -*- cg |~ (ptrigger cmd : M X)) = hoare_snd (cg |~ (ptrigger cmd : M X)).
+Proof.
+rewrite /ptrigger !to_hoare_triggerE prod_triggerr; congr hoare_snd.
+rewrite /hoare_of_contract /gen_state_update /gen_requirement /gen_promise.
+by rewrite injK_Some.
+Qed.
+
+(** The same, for a program over [F] (resp. [G]) lifted into [Fx]. *)
+Lemma freer_contractprod_liftl {MF : freerMonad F} (m : MF U) :
+  (cf -*- cg |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) =
+  hoare_fst (cf |~ m).
+Proof.
+rewrite freer_to_hoare_component /freer_to_hoare.
+rewrite (denote_morphism (e := @hoare_fst SF SG)).
+- by move=> X; apply: boolp.funext=> x; exact: hoare_fst_ret.
+- by move=> X Y m' f; rewrite hoare_fst_bind.
+congr (denote _ _ U m); apply: functional_extensionality_dep=> X.
+by apply: boolp.funext=> cmd; rewrite /ptrigger denote_trigger prod_triggerl.
+Qed.
+
+Lemma freer_contractprod_liftr {MG : freerMonad G} (m : MG U) :
+  (cf -*- cg |~ denote M (fun X (cmd : G X) => ptrigger cmd) U m) =
+  hoare_snd (cg |~ m).
+Proof.
+rewrite freer_to_hoare_component /freer_to_hoare.
+rewrite (denote_morphism (e := @hoare_snd SF SG)).
+- by move=> X; apply: boolp.funext=> x; exact: hoare_snd_ret.
+- by move=> X Y m' f; rewrite hoare_snd_bind.
+congr (denote _ _ U m); apply: functional_extensionality_dep=> X.
+by apply: boolp.funext=> cmd; rewrite /ptrigger denote_trigger prod_triggerr.
+Qed.
+
+End contractprod_correspondance.
+
+Section lift_contractprod.
+Context {Fx Fg F G : effect} `{[:: F; G] -<* Fg} `{Fg -< Fx}.
+Context {M : freerMonad Fx} {SF SG : Type} {U : Type}.
+Variables (cf : contract F SF) (cg : contract G SG).
+
+Lemma freer_contractprodT (m : M U) :
+  ((cf -*- cg : contract Fg (SF * SG)) |~ m) =
+  ((cf -*- cg : contract Fx (SF * SG)) |~ m).
+Proof.
+rewrite /freer_to_hoare.
+congr (denote _ _ U m).
+apply: functional_extensionality_dep=> A.
+apply: boolp.funext=> cmd.
+rewrite /hoare_of_contract /contractprod /gen_requirement
+   /gen_state_update /gen_promise /=.
+case: (prj cmd)=> [op|] //=.
+by apply: hoare_ext=> [[s1 s2]|[s1 s2] x s'] /=; apply: propext; tauto.
+Qed.
+End lift_contractprod.
+
+Section prod_invariant.
+Context {Fx F E : effect} `{[:: F; E] -<* Fx} {SF SE : Type}.
+Context (invf : set SF) (inve : set SE).
+Context (cf : contract F SF) (ce : contract E SE).
+
+(** A product contract preserves the product of two invariants as soon as
+    each part preserves its own. *)
+Lemma prod_preserves_invariant :
+  (forall X (cmd : F X), preserves_invariant invf (hoare_of_contract cf cmd)) ->
+  (forall X (cmd : E X), preserves_invariant inve (hoare_of_contract ce cmd)) ->
+  forall X (cmd : Fx X),
+    preserves_invariant (fun s => invf s.1 /\ inve s.2)
+      (hoare_of_contract (cf -*- ce) cmd).
+Proof.
+move=> cf_ok ce_ok X cmd s x s' /=.
+rewrite /contractprod /gen_requirement /gen_state_update /gen_promise /=.
+move=> [rf re] [-> [pf pe]] [hf he] /=; split.
+  move: rf pf; case: (prj (F:=F) cmd)=> [f|] // rf pf.
+  exact: (cf_ok _ f s.1 x).
+move: re pe; case: (prj (F:=E) cmd)=> [e|] // re pe.
+exact: (ce_ok _ e s.2 x).
+Qed.
+
+End prod_invariant.
+
+End contract_prod.
+Export contract_prod.
