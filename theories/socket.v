@@ -28,7 +28,6 @@ Local Open Scope classical_set_scope.
 (* queues_inv may_send qs == every message in qs was allowed by may_send      *)
 (*      queues_inv_update == an update that keeps every message of its queue  *)
 (*                           allowed keeps queues_inv                         *)
-(*    syn_send / syn_recv == SEND and RECV only use the socket (frame rule)   *)
 (******************************************************************************)
 
 Section sock_s.
@@ -145,19 +144,6 @@ case: x=> //; apply: queues_inv_update=> // q.
 by rewrite all_rcons Hsend.
 Qed.
 
-Section socket_syntax.
-Context {Fx : effect} (e : endpoint) `{socket_api e -< Fx}.
-Context {M : freerMonad Fx}.
-
-Fact syn_send d m :
-  providesOnlyF (F := socket_api e) (ptrigger (SEND e d m) : M bool).
-Proof. by exists (frTrigger (SEND e d m)). Qed.
-
-Fact syn_recv s :
-  providesOnlyF (F := socket_api e) (ptrigger (RECV e s) : M (option msg)).
-Proof. by exists (frTrigger (RECV e s)). Qed.
-End socket_syntax.
-
 Section socket_hoare.
 Context (may_send : endpoint * endpoint -> msg -> bool) (lossy : bool).
 Context (e : endpoint).
@@ -195,5 +181,3 @@ End socket_hoare.
 
 End sock_s.
 
-#[export] Hint Extern 0 (providesOnlyF _) =>
-  solve [exact: syn_send | exact: syn_recv] : core.

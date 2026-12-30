@@ -121,12 +121,15 @@ with_state true (with_state false get)
 
     will return false (that is, the variable in the inner store). *)
 
-Instance refl_MayProvide (F : effect) : F -<? F :=
-  { prj := fun _ cmd => Some cmd }.
+(** Not an instance: [F -<? F] is found as the [may_prov] of [refl_Provide],
+    the form the lemmas over [F -< Fx] unify with. *)
+Definition refl_MayProvide (F : effect) : F -<? F :=
+  {| prj := fun _ cmd => Some cmd |}.
 
 Program Instance refl_Provide (F : effect) : F -< F :=
-  { inj := fun (a : Type) (cmd : F a) => cmd }.
+  { may_prov := refl_MayProvide F ; inj := fun (a : Type) (cmd : F a) => cmd }.
 Next Obligation. by move=> */=. Qed.
+Arguments may_prov : simpl never.
 
 Instance eplus_left_MayProvide (Fx F E : effect) `{F -<? Fx}
   : F -<? (Fx + E) :=
