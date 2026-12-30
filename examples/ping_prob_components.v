@@ -219,6 +219,16 @@ Definition spec_server : SERVER ~~> N :=
       else put ns0 >> Ret None
   end.
 
+(* One round, and its retries, built from the client and server specs. *)
+Definition spec_round : N outcome :=
+  round_of (spec_client ASK) (fun=> spec_server SERVE) (fun=> spec_client AWAIT).
+
+Definition spec_ping : ping_round ~~> N :=
+  fun _ cmd => match cmd in ping_round T return N T with
+  | one_round => spec_round
+  | retry_round fuel => retry_until success_event spec_round fuel
+  end.
+
 (* A round is observed through its success. *)
 Definition ping_success : forall T, ping_round T -> pred T :=
   fun _ cmd => match cmd in ping_round T return pred T with
@@ -386,8 +396,7 @@ Local Abbreviation lossy_ping := (lossy_ping (M := M) p).
 
 Lemma lossy_round_denote :
   (c !~ round_with (lossy_client (M := M) p) (lossy_server p)) =
-  round_of (spec_client (N := N) p ASK) (fun=> spec_server p SERVE)
-    (fun=> spec_client p AWAIT).
+  spec_round (N := N) p.
 Proof.
 rewrite 2!freer_to_prob_bindE lossy_client_prob_correct.
 congr (_ >>= _).
@@ -397,11 +406,18 @@ congr (_ >>= _).
   + by rewrite freer_to_prob_retE.
 Qed.
 
+Lemma lossy_ping_implements :
+  prob_implements (N := N) lossy_ping c (spec_ping p).
+Proof.
+move=> T [|fuel] /=; first exact: lossy_round_denote.
+by rewrite freer_to_prob_retry_until lossy_round_denote.
+Qed.
+
 Lemma lossy_ping_distribution :
   put empty_net >> (c !~ lossy_ping one_round) =
   put empty_net >> exchange_once (M := N) (choose := choice) psucc.
 Proof.
-rewrite lossy_round_denote /round_of !bindA.
+rewrite lossy_round_denote /spec_round /round_of !bindA.
 rewrite -bindA putgetput /= choiceC !choice_bindDl !choice_bindDr.
 rewrite -!bindA putput putgetput putput
   ?(drop_fill_queue, consume_fill_empty, consume_empty_queues, fill_queue_slot).
@@ -419,7 +435,7 @@ Lemma lossy_pings_exchanges fuel :
 Proof.
 have := lossy_ping_distribution.
 rewrite freer_to_prob_retry_until !lossy_round_denote.
-set round := round_of _ _ _=> one.
+set round := spec_round _=> one.
 elim: fuel=> // fuel IH.
 by rewrite -bindA one bindA !choice_bindDl !bindretf /= !choice_bindDr IH.
 Qed.
@@ -452,6 +468,26 @@ Lemma lossy_ping_retry_success_probability fuel :
 Proof.
 rewrite success_ofE -bindA denote_lossy_pings bindA -success_ofE.
 by rewrite -ping_pongs_successE ping_pong_retry_success_probability.
+Qed.
+
+Definition round_then_retry {MP : freerMonad ping_round} (fuel : nat) :
+  MP outcome :=
+  ptrigger one_round >>= fun o =>
+  if success_event o then Ret o else ptrigger (retry_round fuel).
+
+Lemma round_then_retry_success_probability {MP : freerMonad ping_round} fuel :
+  put empty_net >> success_of
+    (c !~ denote M lossy_ping _ (round_then_retry (MP := MP) fuel) : N _) =
+  put empty_net >> bcoin (p_exchanges psucc fuel.+1).
+Proof.
+rewrite (freer_to_prob_implements (spec := spec_ping p));
+  first exact: lossy_ping_implements.
+have -> : denote N (spec_ping p) _ (round_then_retry (MP := MP) fuel) =
+    spec_ping p (retry_round fuel.+1).
+  rewrite /round_then_retry denote_bind /ptrigger denote_trigger /=.
+  congr (_ >>= _); apply: funext=>?; rewrite compE denote_if denote_ret.
+  by case: success_event; rewrite // denote_trigger.
+by rewrite -lossy_ping_implements lossy_ping_retry_success_probability.
 Qed.
 
 End shared_channel.
