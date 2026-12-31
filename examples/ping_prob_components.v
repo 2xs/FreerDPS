@@ -26,10 +26,10 @@ Local Open Scope reals_ext_scope.
 (******************************************************************************)
 
 Section lossy_components.
-Context {Fx : effect} `{HN : [:: NETWORK agent; FlipEff] -<< Fx}.
+Context {Fx : effect} `{[:: NETWORK agent; FlipEff] -<< Fx}.
 Context {M : freerMonad Fx} (p : {prob R}).
 
-Local Abbreviation lsock e := (lossy_socket (M := M) p e).
+Local Abbreviation lsock me := (lossy_socket (M := M) p me).
 
 (** The client and the server of [ping_components.v], each on top of its
     lossy socket. *)
@@ -55,7 +55,7 @@ Context (p : {prob R}).
 Definition lossy_contract : contract ProtoF net_state :=
   (client_c -^- server_c) -^- channel_c.
 
-Local Abbreviation lsock e := (lossy_socket (M := M) p e).
+Local Abbreviation lsock me := (lossy_socket (M := M) p me).
 Local Abbreviation cl := (lossy_client (M := M) (MC := MC) p).
 Local Abbreviation sv := (lossy_server (M := M) (MS := MS) p).
 
@@ -155,10 +155,10 @@ case=> -[] [ns1] [] /lossy_ask_run ask /lossy_serve_run.
 case: served=> [[]|] serve; last first.
   rewrite post_ret=> -[_ <-]; rewrite serve.
   by case: ask=> ->;
-    rewrite !(drop_fill_queue, consume_fill_empty, consume_empty_queues).
+    rewrite !(consume_fill_empty, consume_empty_queues).
 move/lossy_answer_run=> ->.
 by case: serve ask=> -> [] ->;
-  rewrite !(drop_fill_queue, consume_fill_empty, consume_empty_queues).
+  rewrite !(consume_fill_empty, consume_empty_queues).
 Qed.
 
 Lemma post_lossy_ping_empty T n r n' (cmd : ping_round T) :
@@ -182,21 +182,21 @@ Qed.
 End lossy_protocol.
 
 (* -- PROBABILITIES START HERE -- *)
-Local Abbreviation empty_net := (empty_queues msg (endpoint := _) : net_state).
+Local Abbreviation empty_net := (empty_queues msg (node := _) : net_state).
 Local Abbreviation ptransmit := prob_monad_ping.transmit.
 Module LossySpecs.
 Section specs.
 Context {N : probSemanticsMonad R net_state} (p : {prob R}).
 Local Notation psucc := (p%:num.~%:i01).
 
-(* The lossy socket [e]: SEND d m loses [m] with probability [p]. *)
-Definition spec_socket e : socket_api msg e ~~> N :=
+(* The lossy socket [me]: SEND d m loses [m] with probability [p]. *)
+Definition spec_socket me : socket_api msg me ~~> N :=
   fun _ cmd => match cmd in socket_api _ _ T return N T with
   | SEND d m => get >>= fun ns =>
-      let ns1 := fill_queue (e, d) m ns in
-      (put (drop_last (e, d) ns1) >> Ret false) <| p |> (put ns1 >> Ret true)
+      let ns1 := fill_queue (me, d) m ns in
+      (put (drop_last (me, d) ns1) >> Ret false) <| p |> (put ns1 >> Ret true)
   | RECV s => get >>= fun ns =>
-      put (consume_queue (s, e) ns) >> Ret (ohead (ns (s, e)))
+      put (consume_queue (s, me) ns) >> Ret (ohead (ns (s, me)))
   end.
 
 Definition spec_client : CLIENT ~~> N :=
@@ -246,7 +246,7 @@ Definition ping_success_prob : forall T, ping_round T -> {prob R} :=
   end.
 
 End specs.
-Arguments spec_socket {N} p e [A].
+Arguments spec_socket {N} p me [A].
 End LossySpecs.
 
 (* -- A COMPLIANT SEMANTICS -- *)
@@ -263,10 +263,10 @@ Definition Proto : effect := eplus Apis Chan.
 #[export] Instance chan_strict : [:: NETWORK agent; FlipEff] -<< Chan := _.
 #[export] Instance proto_strict : [:: Apis; Chan] -<< Proto := _.
 
-Definition socket_psem e (ns : net_state) X (cmd : socket_api msg e X) : X :=
+Definition socket_psem me (ns : net_state) X (cmd : socket_api msg me X) : X :=
   match cmd with
   | SEND _ _ => true
-  | RECV s => ohead (ns (s, e))
+  | RECV s => ohead (ns (s, me))
   end.
 
 Definition network_psem X (cmd : NETWORK agent X) : X :=
@@ -308,7 +308,6 @@ Module SharedChannel.
 Import LossySpecs PingSemantics.
 
 Section shared_channel.
-Let Hchan : [:: NETWORK agent; FlipEff] -<< Chan := chan_strict.
 Context {N : probSemanticsMonad R net_state}.
 
 Definition lossy_prob_contract :=
@@ -365,7 +364,7 @@ Context (MS : freerMonad (socket_api msg Server)).
 Context (p : {prob R}).
 Local Abbreviation psucc := (p%:num.~%:i01).
 
-Local Abbreviation lsock e := (lossy_socket (M := M) p e).
+Local Abbreviation lsock me := (lossy_socket (M := M) p me).
 
 (* The lossy sockets implement [spec_socket]. *)
 Lemma lossy_socket_prob_client :
@@ -444,7 +443,7 @@ rewrite -!bindA putput putgetput putput
   ?(drop_fill_queue, consume_fill_empty, consume_empty_queues, fill_queue_slot).
 rewrite !bindA !bindretf !choice_bindDl !put_choice.
 do 2 rewrite -!bindA putput putgetput /= !putput 1?putgetput
-  ?(drop_fill_queue, consume_fill_empty, consume_empty_queus, fill_queue_slot).
+  ?(drop_fill_queue, consume_fill_empty, fill_queue_slot).
 rewrite /= !bindA !bindretf -bindA putput
   ?(drop_fill_queue, consume_fill_empty, consume_empty_queues, fill_queue_slot).
 by congr (_ <| _ |> _); exact: choiceC.

@@ -347,12 +347,7 @@ End sp_distinguish.
     - as a member of a hypothesis [Fs -<< FX] or [Fs -<* FX]: [sp_prov];
     - below an outer layer [G -< FX] with [G] other than [F], that is a member
       of such a hypothesis or a hypothesis [G -< FX]: [provideT] of the
-      instance found for [F -< G].
-    Members are compared to [F] up to conversion, so [NETWORK (Equality.sort
-    agent)] is found as the member [NETWORK agent].  Each goal has one answer:
-    the first one found.  A goal [F -< G] already being searched on the
-    current path is not searched again, so cyclic hypotheses fail instead of
-    looping. *)
+      instance found for [F -< G]. *)
 
 Ltac provide_member pe Fs :=
   let rec go r k :=

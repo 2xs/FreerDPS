@@ -188,13 +188,12 @@ Local Abbreviation cmid :=
 Lemma ping_proto_ok :
   correct_component ping_proto (no_contract ping_round) cmid (fun _ _ => True).
 Proof.
-have pre_cmd X (cmd : Fin X) s : pre (hoare_of_contract cmid cmd) s.
-  rewrite /hoare_of_contract /= /gen_requirement; case: (prj cmd)=> // c'.
-  by rewrite /= /no_requirement; repeat destruct prj.
 have pre_round s : pre (cmid |~ round_prog) s.
-  rewrite /round_prog /round_of /ptrigger !freer_to_hoare_bindE.
-  rewrite !to_hoare_triggerE; split; first by split=> [|x s1 _]; exact: pre_cmd.
-  move=> [[]|] s2 _; rewrite ?pre_ret ?to_hoare_triggerE //; exact: pre_cmd.
+  rewrite /round_prog /round_of !freer_to_hoare_bindE freer_shared0.
+  rewrite freer_shared_max.
+  split; first by split=> [|? ? _]; apply/pre_to_hoare_triggerP.
+  by move=> [[]|] ? _; rewrite ?pre_ret // freer_shared0;
+    apply/pre_to_hoare_triggerP.
 move=> sin smid _ T [|fuel] _; (split; last done); first exact: pre_round.
 rewrite /ping_proto.
 by apply: (pre_retry_until success_event (P := fun=> True)).
@@ -251,7 +250,7 @@ Context {M : freerMonad ProtoF} {MI : freerMonad (eplus CLIENT SERVER)}.
 Context {MC : freerMonad (socket_api msg Client)}.
 Context {MS : freerMonad (socket_api msg Server)}.
 
-Definition ping_inv (ns : net_state) := ns = empty_queues msg (endpoint := _).
+Definition ping_inv (ns : net_state) := ns = @empty_queues msg agent.
 
 (** The client and the server, each over its own socket, lifted into
     [ProtoF]. *)

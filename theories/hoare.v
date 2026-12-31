@@ -446,7 +446,6 @@ Lemma post_to_hoare_triggerP (cmd : F A) (s : S) (a : A) (s' : S) :
   s' = state_update c s cmd a /\ promise c s cmd a.
 Proof. by rewrite to_hoare_triggerE /= provided_calleeP. Qed.
 
-(** The contract on an injected command is the contract on the command. *)
 Lemma hoare_of_contract_inj (cmd : F A) :
   hoare_of_contract (Fx := Fx) c (inj cmd) = hoare_of_contract c cmd.
 Proof.
@@ -719,7 +718,6 @@ rewrite /ptrigger !to_hoare_triggerE prod_triggerr; congr hoare_snd.
 by rewrite hoare_of_contract_inj.
 Qed.
 
-(** The same, for a program over [F] (resp. [G]) lifted into [Fx]. *)
 Lemma freer_contractprod_liftl {MF : freerMonad F} (m : MF U) :
   (cf -*- cg |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) =
   hoare_fst (cf |~ m).

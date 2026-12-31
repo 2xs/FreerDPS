@@ -466,7 +466,7 @@ Theorem correct_component_works (Fin : effect) (Sin : UU0)
 Proof.
 move=> hoare_ok prob_ok sin T cmd rel0 req.
 have [pre_ok post_ok] := hoare_ok sin s0 rel0 T cmd req.
-split; first by apply: prob_sound pre_ok _ => t s'; exact: post_ok.
+split; first exact/prob_sound/post_ok/pre_ok.
 move=> pr1 t s' post_t.
 apply: (always_retP (s := s') (Q := fun (b : bool) _ => b)).
 apply: (always_cont (f := fun t => Ret (event T cmd t)) pre_ok _ post_t).
@@ -475,5 +475,4 @@ by rewrite !bindA !bindretf /test /pass; bind_ext=> s1; rewrite asboolT.
 Qed.
 
 End prob_complete.
-
 End prob_sound.

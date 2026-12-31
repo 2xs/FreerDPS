@@ -14,17 +14,17 @@ Local Open Scope classical_set_scope.
 Local Open Scope ring_scope.
 Local Open Scope reals_ext_scope.
 
-Inductive NETWORK (endpoint : Type) : effect :=
-| DROP : (endpoint * endpoint)%type -> NETWORK endpoint unit.
+Inductive NETWORK (node : eqType) : effect :=
+| DROP : node * node -> NETWORK node unit.
 
 Section channel_contract.
-Context {R : realType} {msg : Type} {endpoint : eqType}.
+Context {R : realType} {msg : Type} {node : eqType}.
 
 Local Abbreviation FlipEff := (@FlipEff R).
-Local Abbreviation NETWORK := (NETWORK endpoint).
-Local Abbreviation queues := (queues msg endpoint).
+Local Abbreviation NETWORK := (NETWORK node).
+Local Abbreviation queues := (queues msg node).
 
-Implicit Types (qs : queues) (sd : (endpoint * endpoint)).
+Implicit Types (qs : queues) (sd : node * node).
 
 Definition drop_last sd qs := update_queue (fun q => take (size q).-1 q) sd qs.
 
@@ -56,7 +56,7 @@ Definition channel_c {ChanF : effect} `{[:: NETWORK; FlipEff] -<< ChanF} :
   network_c -^- flip_c.
 
 Section channel_inv.
-Variable may_send : (endpoint * endpoint)%type -> msg -> bool.
+Context (may_send : send_policy msg node).
 
 Lemma network_handler_preserves_inv X (cmd : NETWORK X) :
   preserves_invariant (queues_inv may_send) (hoare_of_contract network_c cmd).
@@ -66,61 +66,52 @@ Qed.
 End channel_inv.
 End channel_contract.
 
-(** * Lossy Socket *)
-
-(** [lossy_socket p e] is the socket [e] built on the socket [e] that always
-    delivers and on the channel: SEND d m sends [m], then loses it with
-    probability [p], and returns whether it was delivered. *)
 Section lossy_socket.
-Context {R : realType} {msg : Type} {endpoint : eqType} {Fx : effect}.
-Context (p : {prob R}) (e : endpoint).
-Context `{socket_api msg e -< Fx} `{NETWORK endpoint -< Fx}.
-Context `{@FlipEff R -< Fx} {M : freerMonad Fx}.
+Context {R : realType} {msg : Type} {node : eqType} {Fx : effect}.
+Context (p : {prob R}) (me : node).
+Context `{[:: socket_api msg me; NETWORK node; @FlipEff R] -<* Fx}.
+Context {M : freerMonad Fx}.
 
-Definition lossy_socket : component (M := M) (socket_api msg e) Fx :=
+Definition lossy_socket : component (M := M) (socket_api msg me) Fx :=
   fun _ cmd => match cmd with
-  | SEND d m => ptrigger (SEND e d m) >>
-      ((ptrigger (DROP (e, d)) >> Ret false) <|| p ||> Ret true)
-  | RECV s => ptrigger (RECV msg e s)
+  | SEND d m => ptrigger (SEND me d m) >>
+      ((ptrigger (DROP (me, d)) >> Ret false) <|| p ||> Ret true)
+  | RECV s => ptrigger (RECV msg me s)
   end.
 
-(** The lower contract [c] reads the socket commands as the socket that
-    always delivers, and the channel commands as [network_c] and
-    [flip_c]. *)
-Variable may_send : endpoint * endpoint -> msg -> bool.
-Variable c : contract Fx (queues msg endpoint).
-Hypothesis c_sock : forall X (cmd : socket_api msg e X),
-  c |~ (ptrigger cmd : M X) = socket_c may_send false e |~ (ptrigger cmd : M X).
-Hypothesis c_net : forall X (cmd : NETWORK endpoint X),
-  c |~ (ptrigger cmd : M X) = network_c (msg := msg) |~ (ptrigger cmd : M X).
+Context (may_send : send_policy msg node) (c : contract Fx (queues msg node)).
+Hypothesis c_sock : forall X (cmd : socket_api msg me X),
+  c |~ (ptrigger cmd : M X) =
+  socket_c may_send false me |~ (ptrigger cmd : M X).
+Hypothesis c_net : forall X (cmd : NETWORK node X),
+  c |~ (ptrigger cmd : M X) = network_c |~ (ptrigger cmd : M X).
 Hypothesis c_flip : forall X (cmd : @FlipEff R X),
   c |~ (ptrigger cmd : M X) =
-  flip_c (R := R) (S := queues msg endpoint) |~ (ptrigger cmd : M X).
+  flip_c (R := R) (S := queues msg node) |~ (ptrigger cmd : M X).
 
-Theorem lossy_socket_correct :
-  correct_component lossy_socket (socket_c may_send true e) c eq.
+Lemma lossy_socket_correct :
+  correct_component lossy_socket (socket_c may_send true me) c eq.
 Proof.
-move=> sin _ <- T [d m|s] /= req; last first.
-  split; first by rewrite c_sock pre_recv.
-  by move=> t s'; rewrite c_sock=> /post_recvP [-> ->].
-split.
-  rewrite freer_to_hoare_bindE; split; first by rewrite c_sock pre_send.
-  move=> b s1; rewrite c_sock=> /post_sendP [-> /= ->].
-  rewrite /freer_choice /flip freer_to_hoare_bindE c_flip.
+move=> sin _ <- T [d m|s] /= req;
+  last by split=> [|t s']; rewrite c_sock ?pre_recv // => /post_recvP [-> ->].
+split=> [| t s']; rewrite freer_to_hoare_bindE.
+- split=> [| b s1]; first by rewrite c_sock pre_send.
+  rewrite c_sock=> /post_sendP [-> /= ->].
+  rewrite freer_to_hoare_bindE c_flip.
   split; first by rewrite pre_to_hoare_triggerP.
-  move=> [] s2 /post_to_hoare_triggerP [-> _] /=; last by rewrite pre_ret.
-  rewrite freer_to_hoare_bindE c_net; split.
-    by rewrite pre_to_hoare_triggerP /= /const_witness /holds_packet
-      fill_queue_slot /nilp size_rcons.
-  by move=> *; rewrite pre_ret.
-move=> t s'; rewrite freer_to_hoare_bindE=> -[b [s1 []]].
-rewrite c_sock=> /post_sendP [-> /= ->].
-rewrite /freer_choice /flip freer_to_hoare_bindE c_flip.
-case=> -[] [s2 [/post_to_hoare_triggerP [-> _] /=]]; last first.
-  by move/post_ret=> [<- <-].
-rewrite freer_to_hoare_bindE c_net.
-case=> -[] [s3 [/post_to_hoare_triggerP [-> _] /post_ret [<- <-]]].
-by rewrite /= drop_fill_queue.
+  move=> [] s2 /post_to_hoare_triggerP [-> _]; last by rewrite pre_ret.
+  rewrite freer_to_hoare_bindE c_net; split; last by rewrite pre_ret.
+  by rewrite pre_to_hoare_triggerP /= /const_witness /holds_packet
+     fill_queue_slot /nilp size_rcons.
+- case=> [b] [s1] [].
+  rewrite c_sock=> /post_sendP [-> /= ->].
+  rewrite freer_to_hoare_bindE c_flip.
+  case=> -[] [s2] [/post_to_hoare_triggerP [-> _]];
+    last by move/post_ret=> [<- <-].
+  rewrite freer_to_hoare_bindE c_net.
+  case=> -[] [s3] [/post_to_hoare_triggerP [-> _] /post_ret [<- <-]].
+  by rewrite /= drop_fill_queue.
 Qed.
 End lossy_socket.
-Arguments lossy_socket {R msg endpoint Fx} p e {_ _ _ M} [A] _.
+
+Arguments lossy_socket {R msg node Fx} p me {_ M} [A] _.
