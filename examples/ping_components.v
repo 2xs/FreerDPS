@@ -21,8 +21,8 @@ Close Scope nat_scope.
 (* Components :                                                               *)
 (*   client := client component, CLIENT on top of socket_api msg Client       *)
 (*   server := server component, SERVER on top of socket_api msg Server       *)
-(*   ping_with cl sv := the protocol built from a client and a server.        *)
-(*                      builds from the generic provided in ping_common.v.    *)
+(*   ping_proto := the protocol layer, ping_round on top of CLIENT + SERVER   *)
+(*   ping_with cl sv := ping_proto on top of hcomp cl sv                      *)
 (******************************************************************************)
 
 Inductive agent := Client | Server.
@@ -40,66 +40,45 @@ Abbreviation chan_inv := (queues_inv may_send).
 Module Export PingPongM.
 Section client_program.
 Context {Fx : effect} `{socket_api msg Client -< Fx} {M : freerMonad Fx}.
-Definition send : M unit := ptrigger $ SEND Client Server Ping.
+Definition send : M unit := ptrigger (SEND Client Server Ping) >> skip.
 Definition wait : M (option msg) := ptrigger $ RECV msg Client Server.
 End client_program.
 
 Section server_program.
 Context {Fx : effect} `{socket_api msg Server -< Fx} {M : freerMonad Fx}.
-Definition reply : M unit := ptrigger $ SEND Server Client Pong.
+Definition reply : M unit := ptrigger (SEND Server Client Pong) >> skip.
 Definition recv : M (option msg) := ptrigger $ RECV msg Server Client.
 Definition S_p : M (option unit) := serve_of (fun=> recv) reply tt.
 End server_program.
 End PingPongM.
 
-Module Export PingSyntax.
-Section syntax.
-Context {ProtoF : effect}.
-Context {Hc : socket_api msg Client -< ProtoF}.
-Context {Hs : socket_api msg Server -< ProtoF}.
-Context {M : freerMonad ProtoF}.
-
-Fact syn_s_p : providesOnlyF (F := socket_api msg Server) (M := M) S_p.
-Proof.
-exists
-  (frBind (frTrigger (RECV msg Server Client))
-    (fun incoming =>
-      if incoming is Some Ping then
-        frBind (frTrigger (SEND Server Client Pong)) (fun c => frRet (Some c))
-      else frRet None)).
-by congr (recv >>= _); apply: boolp.funext=> -[[] |].
-Qed.
-End syntax.
-
-#[export] Hint Extern 0 (providesOnlyF S_p) =>
-  solve [exact: syn_s_p] : core.
-End PingSyntax.
-
-Definition client_c := socket_c may_send Client.
-Definition server_c := socket_c may_send Server.
+Definition client_c := socket_c may_send false Client.
+Definition server_c := socket_c may_send false Server.
 
 Section server_hoare.
 Context {Fx : effect} `{socket_api msg Server -< Fx} {M : freerMonad Fx}.
 
-Lemma s_p_respect : pre (server_c |~ (S_p : M _)) = [set: _].
+Lemma s_p_respect lossy :
+  pre (socket_c may_send lossy Server |~ (S_p : M _)) = [set: _].
 Proof.
 rewrite -subTset=> s _; rewrite freer_to_hoare_bindE.
 split; first by rewrite pre_recv.
 move=> [[]|] s1 _ /=; rewrite ?pre_ret // freer_to_hoare_bindE.
-split; first by rewrite pre_send.
+split; first by rewrite pre_bindmskip pre_send.
 by move=> *; rewrite pre_ret.
 Qed.
 
-Lemma s_p_run (s s' : net_state) (p : option unit)
-  (run : post (server_c |~ (S_p : M _)) s p s') :
-  s' = if p is Some _
-    then fill_queue (Server, Client) Pong (consume_queue (Client, Server) s)
-    else consume_queue (Client, Server) s.
+Lemma s_p_run lossy (s s' : net_state) (p : option unit)
+  (run : post (socket_c may_send lossy Server |~ (S_p : M _)) s p s') :
+  if p is Some _ then
+    s' = fill_queue (Server, Client) Pong (consume_queue (Client, Server) s) \/
+    lossy /\ s' = consume_queue (Client, Server) s
+  else s' = consume_queue (Client, Server) s.
 Proof.
 move: run; rewrite freer_to_hoare_bindE.
 case=> -[[]|] [s1] [/post_recvP [-> _]] /=; [|by rewrite post_ret=> -[<- <-]..].
-rewrite freer_to_hoare_bindE; case=> -[] [s2] [/post_sendP ->].
-by rewrite post_ret=> -[<- <-].
+rewrite freer_to_hoare_bindE.
+by case=> -[] [s2] [/post_send_skipP ok /post_ret [<- <-]].
 Qed.
 
 End server_hoare.
@@ -137,23 +116,26 @@ Definition client : component (M := M) CLIENT Fx :=
   | AWAIT => await
   end.
 
-Lemma syn_client T (cmd : CLIENT T) :
-  providesOnlyF (F := socket_api msg Client) (client cmd).
+Lemma pre_client lossy T (cmd : CLIENT T) ns :
+  pre (socket_c may_send lossy Client |~ client cmd) ns.
 Proof.
-case: cmd; first exact: syn_send.
-exists (frBind (frTrigger (RECV msg Client Server)) (fun reply =>
-  if reply is Some Pong then frRet GotPong else frRet LostPong)).
-by congr (wait >>= _); apply: funext=> -[[]|].
-Qed.
-
-Lemma pre_client T (cmd : CLIENT T) ns : pre (client_c |~ client cmd) ns.
-Proof.
-case: cmd=> /=; first by rewrite pre_send.
+case: cmd=> /=; first by rewrite pre_bindmskip pre_send.
 rewrite freer_to_hoare_bindE; split; first by rewrite pre_recv.
 by case=> [[]|]; rewrite pre_ret.
 Qed.
-Theorem client_correct :
-  correct_component client (no_contract CLIENT) client_c (fun=> chan_inv).
+
+Lemma post_await lossy ns r ns' :
+  post (socket_c may_send lossy Client |~ (await : M outcome)) ns r ns' ->
+  ns' = consume_queue (Server, Client) ns.
+Proof.
+rewrite /await /answer_of /wait freer_to_hoare_bindE.
+case=> + [ns1] [/post_recvP [-> _]].
+by case=> [[]|]; rewrite post_ret=> -[_ <-].
+Qed.
+
+Theorem client_correct lossy :
+  correct_component client (no_contract CLIENT) (socket_c may_send lossy Client)
+    (fun=> chan_inv).
 Proof.
 move=> ?? inv *; split;
   first exact: pre_client.
@@ -163,11 +145,6 @@ Qed.
 
 End c_s.
 
-#[export] Hint Extern 0 (providesOnlyF await) =>
-  solve [exact: (syn_client AWAIT)] : core.
-#[export] Hint Extern 0 (providesOnlyF (@client _ _ _ _ _)) =>
-  solve [exact: syn_client] : core.
-
 Section s_s.
 Context {Fx : effect} `{socket_api msg Server -< Fx} {M : freerMonad Fx}.
 
@@ -176,15 +153,13 @@ Definition server : component (M := M) SERVER Fx :=
   | SERVE => S_p
   end.
 
-Lemma syn_server T (cmd : SERVER T) :
-  providesOnlyF (F := socket_api msg Server) (server cmd).
-Proof. by case: cmd; exact: syn_s_p. Qed.
-
-Lemma pre_server T (cmd : SERVER T) ns : pre (server_c |~ server cmd) ns.
+Lemma pre_server lossy T (cmd : SERVER T) ns :
+  pre (socket_c may_send lossy Server |~ server cmd) ns.
 Proof. by case: cmd; rewrite s_p_respect. Qed.
 
-Theorem server_correct :
-  correct_component server (no_contract SERVER) server_c (fun=> chan_inv).
+Theorem server_correct lossy :
+  correct_component server (no_contract SERVER) (socket_c may_send lossy Server)
+    (fun=> chan_inv).
 Proof.
 move=> ?? inv *; split;
   first exact: pre_server.
@@ -193,52 +168,52 @@ exact/socket_run_preserves_inv/inv/run/pre_server.
 Qed.
 End s_s.
 
-#[export] Hint Extern 0 (providesOnlyF (@server _ _ _ _ _)) =>
-  solve [exact: syn_server] : core.
+(** The protocol layer: one round, and its retries, as a program over the
+    client and server interfaces. *)
+Section proto_program.
+Context {Fin : effect} `{[:: CLIENT; SERVER] -<< Fin} {MI : freerMonad Fin}.
 
+Definition round_prog : MI outcome :=
+  round_of (ptrigger ASK) (fun=> ptrigger SERVE) (fun=> ptrigger AWAIT).
+
+Definition ping_proto : component (M := MI) ping_round Fin :=
+  fun _ cmd => match cmd with
+  | one_round => round_prog
+  | retry_round fuel => retry_until success_event round_prog fuel
+  end.
+
+Local Abbreviation cmid :=
+  (no_contract CLIENT -^- no_contract SERVER : contract Fin unit).
+
+Lemma ping_proto_ok :
+  correct_component ping_proto (no_contract ping_round) cmid (fun _ _ => True).
+Proof.
+have pre_round s : pre (cmid |~ round_prog) s.
+  rewrite /round_prog /round_of !freer_to_hoare_bindE freer_shared0.
+  rewrite freer_shared_max.
+  split; first by split=> [|? ? _]; apply/pre_to_hoare_triggerP.
+  by move=> [[]|] ? _; rewrite ?pre_ret // freer_shared0;
+    apply/pre_to_hoare_triggerP.
+move=> sin smid _ T [|fuel] _; (split; last done); first exact: pre_round.
+rewrite /ping_proto.
+by apply: (pre_retry_until success_event (P := fun=> True)).
+Qed.
+End proto_program.
+
+(** The ping, from a client and a server: the protocol layer, on top of their
+    horizontal composition. *)
 Section proto_s.
 Context {Fx Fout : effect} `{Fout -<? Fx} {M : freerMonad Fx}.
+Context {MI : freerMonad (eplus CLIENT SERVER)}.
 
-(* here we use `round_of` because we don't have `transmit`. *)
 Definition round_with (cl : component (M := M) CLIENT Fx)
     (sv : component (M := M) SERVER Fx) : M outcome :=
-  round_of (cl _ ASK) (fun=> sv _ SERVE) (fun=> cl _ AWAIT).
+  denote M (cl (+) sv) _ (round_prog (MI := MI)).
 
 Definition ping_with (cl : component (M := M) CLIENT Fx)
     (sv : component (M := M) SERVER Fx) :
   component (M := M) ping_round Fx :=
-  fun _ cmd => match cmd with
-  | one_round => round_with cl sv
-  | retry_round fuel => retry_until success_event (round_with cl sv) fuel
-  end.
-
-(** One round keeps the channel invariant as soon as both components do. *)
-Lemma round_with_ok (cl : component (M := M) CLIENT Fx)
-    (sv : component (M := M) SERVER Fx) (c : contract Fout net_state) :
-  correct_component cl (no_contract CLIENT) c (fun=> chan_inv) ->
-  correct_component sv (no_contract SERVER) c (fun=> chan_inv) ->
-  forall ns, chan_inv ns ->
-    pre (c |~ round_with cl sv) ns /\
-    forall t ns', post (c |~ round_with cl sv) ns t ns' -> chan_inv ns'.
-Proof.
-move=> cl_ok sv_ok ns inv.
-rewrite /round_with /round_of bindA; split.
-- rewrite freer_to_hoare_bindE; split;
-    first by exact: (correct_pre cl_ok tt).
-  move=> _ ns1 /(correct_post (sin:= tt) cl_ok inv I) [_ inv1].
-  rewrite freer_to_hoare_bindE; split;
-    first by exact: (correct_pre sv_ok tt).
-  move=> served ns2 /(correct_post (sin := tt) sv_ok inv1 I) [_ inv2].
-  case: served=> [[]|].
-  + exact: (correct_pre cl_ok tt).
-  + by rewrite pre_ret.
-move=> result ns'; rewrite freer_to_hoare_bindE.
-case=> _ [ns1] [/(correct_post (sin := tt) cl_ok inv I) [_ inv1]].
-rewrite freer_to_hoare_bindE.
-case=> served [ns2] [/(correct_post (sin := tt) sv_ok inv1 I) [_ inv2]].
-case: served=> [[]|]; last by rewrite post_ret=> -[_ <-].
-by case/(correct_post (sin := tt) cl_ok inv2 I).
-Qed.
+  ping_proto (MI := MI) (/) (cl (+) sv).
 
 Theorem ping_with_correct (cl : component (M := M) CLIENT Fx)
     (sv : component (M := M) SERVER Fx) (c : contract Fout net_state) :
@@ -247,73 +222,91 @@ Theorem ping_with_correct (cl : component (M := M) CLIENT Fx)
   correct_component (ping_with cl sv) (no_contract ping_round) c
     (fun=> chan_inv).
 Proof.
-move=> cl_ok sv_ok ?? inv _ [|fuel] _ /=.
-  have [round_pre round_post] := round_with_ok cl_ok sv_ok inv.
-  by split=> // t ns' /round_post.
-have run_ok := round_with_ok cl_ok sv_ok.
-have run_pre ns : chan_inv ns -> pre (c |~ round_with cl sv) ns.
-  by case/run_ok.
-have run_post ns t ns' :
-    chan_inv ns -> post (c |~ round_with cl sv) ns t ns' -> chan_inv ns'.
-  by case/run_ok=> _; exact.
-split; first exact: pre_retry_until run_pre run_post _ _ inv.
-by move=> t ns' /(post_retry_until run_post inv).
+move=> cl_ok sv_ok sin ns inv T cmd req.
+have := correct_component_vcomp _ _ _ _ _ _ _ (ping_proto_ok (MI := MI))
+  (correct_component_hcomp _ _ _ _ _ _ cl_ok sv_ok).
+case/(_ sin ns (ex_intro _ tt (conj I inv)) T cmd req)=> ping_pre ping_post.
+by split=> // t ns' /ping_post [_ [_ [_ ?]]].
 Qed.
 
 End proto_s.
 
+(** [round_prog] denoted with any client and server handlers. *)
+Lemma denote_round_prog {MI : freerMonad (eplus CLIENT SERVER)} (N : monad)
+    (hc : CLIENT ~~> N) (hs : SERVER ~~> N) :
+  denote N (hc (+) hs) _ (round_prog (MI := MI)) =
+  round_of (hc _ ASK) (fun=> hs _ SERVE) (fun=> hc _ AWAIT).
+Proof.
+rewrite /round_prog /round_of /ptrigger !denote_bind !denote_trigger /=.
+congr (_ >>= _).
+  by congr (_ >>= _); apply: funext=> u; exact: denote_trigger.
+by apply: funext=> -[[]|]; [exact: denote_trigger | exact: denote_ret].
+Qed.
+
 Section proto_empty.
 Context {ProtoF : effect}.
 Context `{[:: socket_api msg Client; socket_api msg Server] -<< ProtoF}.
-Context {M : freerMonad ProtoF}.
+Context {M : freerMonad ProtoF} {MI : freerMonad (eplus CLIENT SERVER)}.
+Context {MC : freerMonad (socket_api msg Client)}.
+Context {MS : freerMonad (socket_api msg Server)}.
 
 Definition ping_inv (ns : net_state) := ns = @empty_queues msg agent.
 
-Local Abbreviation round := (round_with (M := M) client server).
+(** The client and the server, each over its own socket, lifted into
+    [ProtoF]. *)
+Local Abbreviation cl :=
+  (client (M := MC) (/) (fun _ cmd => ptrigger cmd)
+    : component (M := M) CLIENT ProtoF).
+Local Abbreviation sv :=
+  (server (M := MS) (/) (fun _ cmd => ptrigger cmd)
+    : component (M := M) SERVER ProtoF).
+Local Abbreviation round := (round_with (M := M) (MI := MI) cl sv).
 
 Lemma post_round n r n' :
   ping_inv n -> post (ping_contract |~ round) n r n' -> ping_inv n'.
 Proof.
-move=> ->; rewrite /round_with /round_of /= bindA.
-rewrite freer_to_hoare_bindE freer_contract_left //.
-case=> -[] [s1] [/post_sendP ->].
-rewrite freer_to_hoare_bindE freer_contract_right //.
-case=> served [s2] [/s_p_run ->]; rewrite consume_fill_empty.
-case: served=> [[]|]; last by rewrite post_ret=> -[_ <-].
-rewrite freer_to_hoare_bindE freer_contract_left //.
-case=> reply [?] [/post_recvP [-> _]].
+move=> ->; rewrite /round_with denote_round_prog /round_of /vcomp /= bindA.
+rewrite freer_to_hoare_bindE freer_contract_liftl.
+case=> -[] [s1] [/post_send_skipP [->|[//]]].
+rewrite freer_to_hoare_bindE freer_contract_liftr.
+case=> served [s2] [/s_p_run].
 rewrite consume_fill_empty.
-by case: reply=> [[]|]; rewrite post_ret=> -[_ <-].
+case: served=> [[]|]; last by move=> ->; rewrite post_ret=> -[_ <-].
+case=> [->|[//]].
+rewrite freer_contract_liftl => /post_await ->.
+by rewrite consume_fill_empty.
 Qed.
 
 Lemma post_ping_with T n r n' (cmd : ping_round T) :
   ping_inv n ->
-  post (ping_contract |~ ping_with (M := M) client server cmd) n r n' ->
+  post (ping_contract |~ ping_with (M := M) (MI := MI) cl sv cmd)
+    n r n' ->
   ping_inv n'.
 Proof.
-by case: cmd r=> [|fuel] r; last apply: post_retry_until; exact: post_round.
+case: cmd r=> [|fuel] r; first exact: post_round.
+rewrite /ping_with /vcomp /ping_proto denote_retry_until.
+by apply: post_retry_until; exact: post_round.
 Qed.
 
 Lemma client_ping_correct :
-  correct_component (client (M := M)) (no_contract CLIENT) ping_contract
-    (fun=> chan_inv).
+  correct_component cl (no_contract CLIENT) ping_contract (fun=> chan_inv).
 Proof.
-by move=> *; rewrite freer_contract_left //; exact: client_correct.
+by move=> *; rewrite /vcomp freer_contract_liftl; exact: client_correct.
 Qed.
 
 Lemma server_ping_correct :
-  correct_component (server (M := M)) (no_contract SERVER) ping_contract
-    (fun=> chan_inv).
+  correct_component sv (no_contract SERVER) ping_contract (fun=> chan_inv).
 Proof.
-by move=> *; rewrite freer_contract_right //; exact: server_correct.
+by move=> *; rewrite /vcomp freer_contract_liftr; exact: server_correct.
 Qed.
 
 Theorem ping_correct :
-  correct_component (ping_with (M := M) client server) (no_contract ping_round)
-    ping_contract (fun _ ns => chan_inv ns /\ ping_inv ns).
+  correct_component (ping_with (M := M) (MI := MI) cl sv)
+    (no_contract ping_round) ping_contract
+    (fun _ ns => chan_inv ns /\ ping_inv ns).
 Proof.
 move=> sin ns [cinv pinv] T cmd req.
-have [ping_pre ping_post] := ping_with_correct client_ping_correct
+have [ping_pre ping_post] := ping_with_correct (MI := MI) client_ping_correct
   server_ping_correct cinv req.
 split=> // t ns' run; have [_ cinv'] := ping_post t ns' run.
 by do 2 split=>//; exact: post_ping_with pinv run.

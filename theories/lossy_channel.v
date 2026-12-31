@@ -14,17 +14,17 @@ Local Open Scope classical_set_scope.
 Local Open Scope ring_scope.
 Local Open Scope reals_ext_scope.
 
-Inductive NETWORK (endpoint : Type) : effect :=
-| DROP : (endpoint * endpoint)%type -> NETWORK endpoint unit.
+Inductive NETWORK (node : eqType) : effect :=
+| DROP : node * node -> NETWORK node unit.
 
 Section channel_contract.
-Context {R : realType} {msg : Type} {endpoint : eqType}.
+Context {R : realType} {msg : Type} {node : eqType}.
 
 Local Abbreviation FlipEff := (@FlipEff R).
-Local Abbreviation NETWORK := (NETWORK endpoint).
-Local Abbreviation queues := (queues msg endpoint).
+Local Abbreviation NETWORK := (NETWORK node).
+Local Abbreviation queues := (queues msg node).
 
-Implicit Types (qs : queues) (sd : (endpoint * endpoint)).
+Implicit Types (qs : queues) (sd : node * node).
 
 Definition drop_last sd qs := update_queue (fun q => take (size q).-1 q) sd qs.
 
@@ -56,85 +56,62 @@ Definition channel_c {ChanF : effect} `{[:: NETWORK; FlipEff] -<< ChanF} :
   network_c -^- flip_c.
 
 Section channel_inv.
-Variable may_send : (endpoint * endpoint)%type -> msg -> bool.
+Context (may_send : send_policy msg node).
 
 Lemma network_handler_preserves_inv X (cmd : NETWORK X) :
   preserves_invariant (queues_inv may_send) (hoare_of_contract network_c cmd).
 Proof.
 move=> ?+? _ [-> _]; case: cmd=> ??; exact: queues_inv_drop.
 Qed.
-
-Lemma channel_handler_preserves_inv {ChanF : effect}
-    `{[:: NETWORK; FlipEff] -<< ChanF} X (cmd : ChanF X) :
-  preserves_invariant (queues_inv may_send) (hoare_of_contract channel_c cmd).
-Proof.
-apply: shared_preserves_invariant.
-- exact: network_handler_preserves_inv.
-- exact: flip_handler_preserves_inv.
-Qed.
 End channel_inv.
 End channel_contract.
 
-Section transmit.
-Context {R : realType} {endpoint : eqType} {Fx : effect}.
-Context `{[:: NETWORK endpoint; @FlipEff R] -<< Fx} {M : freerMonad Fx}.
-Context (p : {prob R}).
+Section lossy_socket.
+Context {R : realType} {msg : Type} {node : eqType} {Fx : effect}.
+Context (p : {prob R}) (me : node).
+Context `{[:: socket_api msg me; NETWORK node; @FlipEff R] -<* Fx}.
+Context {M : freerMonad Fx}.
 
-Implicit Types sd : (endpoint * endpoint).
+Definition lossy_socket : component (M := M) (socket_api msg me) Fx :=
+  fun _ cmd => match cmd with
+  | SEND d m => ptrigger (SEND me d m) >>
+      ((ptrigger (DROP (me, d)) >> Ret false) <|| p ||> Ret true)
+  | RECV s => ptrigger (RECV msg me s)
+  end.
 
-Definition drop_packet sd : M unit := ptrigger (DROP sd).
+Context (may_send : send_policy msg node) (c : contract Fx (queues msg node)).
+Hypothesis c_sock : forall X (cmd : socket_api msg me X),
+  c |~ (ptrigger cmd : M X) =
+  socket_c may_send false me |~ (ptrigger cmd : M X).
+Hypothesis c_net : forall X (cmd : NETWORK node X),
+  c |~ (ptrigger cmd : M X) = network_c |~ (ptrigger cmd : M X).
+Hypothesis c_flip : forall X (cmd : @FlipEff R X),
+  c |~ (ptrigger cmd : M X) =
+  flip_c (R := R) (S := queues msg node) |~ (ptrigger cmd : M X).
 
-Definition transmit sd : M unit := drop_packet sd <|| p ||> skip.
-
-Lemma syn_drop_packet sd :
-  providesOnlyF (F := NETWORK endpoint) (drop_packet sd : M unit).
-Proof. by exists (frTrigger (DROP sd)). Qed.
-End transmit.
-
-(* We split because of the provideT we will go through *)
-Section transmit_syntax.
-Context {R : realType} {endpoint : eqType} {ChanF Fx : effect}.
-Context `{Hchan : [:: NETWORK endpoint; @FlipEff R] -<< ChanF}.
-Context `{HC : ChanF -< Fx} {M : freerMonad Fx} (p : {prob R}).
-
-Lemma syn_transmit (sd : (endpoint * endpoint)%type) :
-  providesOnlyF (F := ChanF) (transmit p sd : M unit).
+Lemma lossy_socket_correct :
+  correct_component lossy_socket (socket_c may_send true me) c eq.
 Proof.
-exists (frBind (frTrigger (inj (flipe p))) (fun lost =>
-  if lost then frTrigger (inj (DROP sd)) else frRet tt)).
-by congr (_ >>= _); apply: funext=> -[].
+move=> sin _ <- T [d m|s] /= req;
+  last by split=> [|t s']; rewrite c_sock ?pre_recv // => /post_recvP [-> ->].
+split=> [| t s']; rewrite freer_to_hoare_bindE.
+- split=> [| b s1]; first by rewrite c_sock pre_send.
+  rewrite c_sock=> /post_sendP [-> /= ->].
+  rewrite freer_to_hoare_bindE c_flip.
+  split; first by rewrite pre_to_hoare_triggerP.
+  move=> [] s2 /post_to_hoare_triggerP [-> _]; last by rewrite pre_ret.
+  rewrite freer_to_hoare_bindE c_net; split; last by rewrite pre_ret.
+  by rewrite pre_to_hoare_triggerP /= /const_witness /holds_packet
+     fill_queue_slot /nilp size_rcons.
+- case=> [b] [s1] [].
+  rewrite c_sock=> /post_sendP [-> /= ->].
+  rewrite freer_to_hoare_bindE c_flip.
+  case=> -[] [s2] [/post_to_hoare_triggerP [-> _]];
+    last by move/post_ret=> [<- <-].
+  rewrite freer_to_hoare_bindE c_net.
+  case=> -[] [s3] [/post_to_hoare_triggerP [-> _] /post_ret [<- <-]].
+  by rewrite /= drop_fill_queue.
 Qed.
-End transmit_syntax.
+End lossy_socket.
 
-#[export] Hint Extern 0 (providesOnlyF (drop_packet _)) =>
-  solve [exact: syn_drop_packet] : core.
-#[export] Hint Extern 0 (providesOnlyF (transmit _ _)) =>
-  solve [exact: syn_transmit] : core.
-
-Section transmit_hoare.
-Context {R : realType} {msg : Type} {endpoint : eqType} {Fx : effect}.
-Context `{[:: NETWORK endpoint; @FlipEff R] -<< Fx} {M : freerMonad Fx}.
-Context (p : {prob R}) (sd : (endpoint * endpoint)).
-
-Implicit Types qs : queues msg endpoint.
-
-Lemma pre_transmit :
-  [set qs : queues msg endpoint | holds_packet sd qs] `<=`
-  pre (channel_c |~ (transmit p sd : M unit)).
-Proof.
-move=> qs queued; rewrite freer_to_hoare_bindE freer_contract_right //.
-split; first by rewrite pre_to_hoare_triggerP.
-move=> [] ? /post_to_hoare_triggerP [-> _]; last by rewrite pre_skip.
-by rewrite freer_contract_left // pre_to_hoare_triggerP.
-Qed.
-
-Lemma post_transmit qs u qs' :
-  post (channel_c |~ (transmit p sd : M unit)) qs u qs' ->
-  qs' = qs \/ qs' = drop_last sd qs.
-Proof.
-rewrite freer_to_hoare_bindE freer_contract_right //.
-case=> -[] [?] [/post_to_hoare_triggerP [-> _]];
-  last by rewrite post_ret=> -[_ <-]; left.
-by rewrite freer_contract_left //;  move/post_to_hoare_triggerP=> [-> _]; right.
-Qed.
-End transmit_hoare.
+Arguments lossy_socket {R msg node Fx} p me {_ M} [A] _.

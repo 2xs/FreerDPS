@@ -12,7 +12,7 @@ Unset Strict Implicit.
 Unset Printing Implicit Defensive.
 
 Local Abbreviation R := Rdefinitions.R.
-Local Abbreviation FlipEff := (@FlipEff R).
+Local Abbreviation FlipEff := (FlipEff (R := R)).
 
 Local Open Scope monae_scope.
 Local Open Scope proba_monad_scope.
@@ -26,21 +26,20 @@ Local Open Scope reals_ext_scope.
 (******************************************************************************)
 
 Section lossy_components.
-Context {Fx : effect} `{[:: NETWORK agent; FlipEff] -<< Fx} {M : freerMonad Fx}.
-Context (p : {prob R}).
+Context {Fx : effect} `{[:: NETWORK agent; FlipEff] -<< Fx}.
+Context {M : freerMonad Fx} (p : {prob R}).
 
-Definition lossy_client `{socket_api msg Client -< Fx} :
-    component (M := M) CLIENT Fx :=
-  fun _ cmd => match cmd with
-  | ASK => send >> transmit p (Client, Server)
-  | AWAIT => await
-  end.
+Local Abbreviation lsock me := (lossy_socket (M := M) p me).
 
-Definition lossy_server `{socket_api msg Server -< Fx} :
-    component (M := M) SERVER Fx :=
-  fun _ cmd => match cmd with
-  | SERVE => serve_of (fun=> recv) (reply >> transmit p (Server, Client)) tt
-  end.
+(** The client and the server of [ping_components.v], each on top of its
+    lossy socket. *)
+Definition lossy_client `{socket_api msg Client -< Fx}
+    {MC : freerMonad (socket_api msg Client)} : component (M := M) CLIENT Fx :=
+  client (M := MC) (/) lsock Client.
+
+Definition lossy_server `{socket_api msg Server -< Fx}
+    {MS : freerMonad (socket_api msg Server)} : component (M := M) SERVER Fx :=
+  server (M := MS) (/) lsock Server.
 End lossy_components.
 
 Section lossy_protocol.
@@ -48,90 +47,86 @@ Context {Chan Apis ProtoF : effect}.
 Context `{Hchan : [:: NETWORK agent; FlipEff] -<< Chan}.
 Context `{Happ : [:: socket_api msg Client; socket_api msg Server] -<< Apis}.
 Context `{Hproto : [:: Apis; Chan] -<< ProtoF}.
-Context {M : freerMonad ProtoF} (p : {prob R}).
+Context {M : freerMonad ProtoF} {MI : freerMonad (eplus CLIENT SERVER)}.
+Context {MC : freerMonad (socket_api msg Client)}.
+Context {MS : freerMonad (socket_api msg Server)}.
+Context (p : {prob R}).
 
 Definition lossy_contract : contract ProtoF net_state :=
   (client_c -^- server_c) -^- channel_c.
 
-Local Abbreviation cl := (lossy_client (M := M) p).
-Local Abbreviation sv := (lossy_server (M := M) p).
+Local Abbreviation lsock me := (lossy_socket (M := M) p me).
+Local Abbreviation cl := (lossy_client (M := M) (MC := MC) p).
+Local Abbreviation sv := (lossy_server (M := M) (MS := MS) p).
 
 Definition lossy_ping : component (M := M) ping_round ProtoF :=
-  ping_with cl sv.
+  ping_with (MI := MI) cl sv.
 
-Lemma lossy_run_preserves_inv A (prog : M A) :
-  preserves_invariant chan_inv (lossy_contract |~ prog).
+(** [lossy_contract] reads the socket commands as the sockets that always
+    deliver, and the channel commands as [channel_c]. *)
+Lemma lossy_socket_client_ok :
+  correct_component (lsock Client) (socket_c may_send true Client)
+    lossy_contract eq.
 Proof.
-apply: to_hoare_preserves_invariant=> X cmd.
-apply: shared_preserves_invariant; last exact: channel_handler_preserves_inv.
-by apply: shared_preserves_invariant; exact: socket_handler_preserves_inv.
+apply: lossy_socket_correct=> X cmd.
+- by rewrite freer_shared0 freer_sharedT freer_shared0.
+- by rewrite freer_shared_max /= /channel_c freer_sharedT freer_shared0.
+- by rewrite freer_shared_max /= /channel_c freer_sharedT freer_shared_max.
 Qed.
 
-Lemma pre_lossy_client T (cmd : CLIENT T) ns :
-  pre (lossy_contract |~ cl cmd) ns.
+Lemma lossy_socket_server_ok :
+  correct_component (lsock Server) (socket_c may_send true Server)
+    lossy_contract eq.
 Proof.
-case: cmd=> /=; last first.
-  rewrite freer_contract_left // freer_sharedT freer_contract_left //.
-  exact: (pre_client AWAIT).
-rewrite freer_to_hoare_bindE freer_contract_left // freer_sharedT.
-rewrite freer_contract_left //; split; first exact: (pre_client ASK).
-move=> _ ns1 /post_sendP ->.
-rewrite freer_contract_right // freer_sharedT.
-by apply: pre_transmit;
-  rewrite /= /holds_packet fill_queue_slot /nilp size_rcons.
+apply: lossy_socket_correct=> X cmd.
+- by rewrite freer_shared0 freer_sharedT freer_shared_max.
+- by rewrite freer_shared_max /= /channel_c freer_sharedT freer_shared0.
+- by rewrite freer_shared_max /= /channel_c freer_sharedT freer_shared_max.
 Qed.
 
 Lemma lossy_client_correct :
   correct_component cl (no_contract CLIENT) lossy_contract (fun=> chan_inv).
 Proof.
-move=> ?? inv *; split; first exact: pre_lossy_client.
-move=> ?? run; split=> //.
-exact/lossy_run_preserves_inv/inv/run/pre_lossy_client.
-Qed.
-
-Lemma pre_lossy_server T (cmd : SERVER T) ns :
-  pre (lossy_contract |~ sv cmd) ns.
-Proof.
-case: cmd=> /=; rewrite freer_to_hoare_bindE.
-rewrite freer_contract_left // freer_sharedT freer_contract_right //.
-split; first by rewrite pre_recv.
-move=> [[]|] * /=; [|by rewrite pre_ret..].
-rewrite freer_to_hoare_bindE; split; last by move=> *; rewrite pre_ret.
-rewrite freer_to_hoare_bindE freer_contract_left //.
-rewrite freer_sharedT freer_contract_right //.
-split; first by rewrite pre_send.
-move=> _ ns2 /post_sendP ->.
-rewrite freer_contract_right // freer_sharedT.
-by apply: pre_transmit;
-  rewrite /= /holds_packet fill_queue_slot /nilp size_rcons.
+move=> sin ns inv T cmd req.
+have := correct_component_vcomp _ _ _ _ _ _ _
+  (client_correct (M := MC) true)
+  lossy_socket_client_ok.
+case/(_ sin ns (ex_intro _ ns (conj inv erefl)) T cmd req)=> cl_pre cl_post.
+by split=> // t ns' /cl_post [prom [? [? <-]]].
 Qed.
 
 Lemma lossy_server_correct :
   correct_component sv (no_contract SERVER) lossy_contract (fun=> chan_inv).
 Proof.
-move=> ?? inv *; split; first exact: pre_lossy_server.
-move=> ?? run; split=> //.
-exact/lossy_run_preserves_inv/inv/run/pre_lossy_server.
+move=> sin ns inv T cmd req.
+have := correct_component_vcomp _ _ _ _ _ _ _
+  (server_correct (M := MS) true)
+  lossy_socket_server_ok.
+case/(_ sin ns (ex_intro _ ns (conj inv erefl)) T cmd req)=> sv_pre sv_post.
+by split=> // t ns' /sv_post [prom [? [? <-]]].
 Qed.
 
+(** The runs of the lossy components are runs of [client] and [server] on
+    the lossy sockets. *)
 Lemma lossy_ask_run ns u ns' :
   post (lossy_contract |~ cl ASK) ns u ns' ->
-  ns' = fill_queue (Client, Server) Ping ns \/
-  ns' = drop_last (Client, Server) (fill_queue (Client, Server) Ping ns).
+  ns' = fill_queue (Client, Server) Ping ns \/ ns' = ns.
 Proof.
-rewrite freer_to_hoare_bindE freer_contract_left // freer_sharedT.
-rewrite freer_contract_left //; case=> -[] [ns1] [/post_sendP ->].
-by rewrite freer_contract_right // freer_sharedT=> /post_transmit.
+move=> run.
+have [_ /(_ _ _ run) [ns1 [/post_send_skipP ok <-]]] :=
+  correct_component_denote lossy_socket_client_ok (erefl : ns = ns)
+    (pre_client (M := MC) true ASK ns).
+by case: ok=> [->|[_ ->]]; [left|right].
 Qed.
 
 Lemma lossy_answer_run ns r ns' :
   post (lossy_contract |~ cl AWAIT) ns r ns' ->
   ns' = consume_queue (Server, Client) ns.
 Proof.
-rewrite /= freer_contract_left // freer_sharedT.
-rewrite freer_contract_left // freer_to_hoare_bindE.
-case=> + [ns1] [/post_recvP [-> _]].
-by case=> [[]|]; rewrite post_ret=> -[_ <-].
+move=> run; have [_ /(_ _ _ run) [ns1 [+ <-]]] :=
+  correct_component_denote lossy_socket_client_ok (erefl : ns = ns)
+    (pre_client (M := MC) true AWAIT ns).
+exact: post_await.
 Qed.
 
 Lemma lossy_serve_run ns r ns' :
@@ -139,42 +134,39 @@ Lemma lossy_serve_run ns r ns' :
   if r is Some _ then
     ns' = fill_queue (Server, Client) Pong
       (consume_queue (Client, Server) ns) \/
-    ns' = drop_last (Server, Client)
-      (fill_queue (Server, Client) Pong (consume_queue (Client, Server) ns))
+    ns' = consume_queue (Client, Server) ns
   else ns' = consume_queue (Client, Server) ns.
 Proof.
-rewrite freer_to_hoare_bindE freer_contract_left // freer_sharedT.
-rewrite freer_contract_right //; case=> + [ns1] [/post_recvP [-> _]].
-case=> [[]|] /=; [|by rewrite post_ret=> -[<- <-]..].
-rewrite freer_to_hoare_bindE; case=> -[] [ns2] [+ /post_ret [<- <-]].
-rewrite freer_to_hoare_bindE freer_contract_left // freer_sharedT.
-rewrite freer_contract_right //; case=> -[] [ns3] [/post_sendP ->].
-by rewrite freer_contract_right // freer_sharedT=> /post_transmit.
+move=> run.
+have [_ /(_ _ _ run) [ns1 [/s_p_run ok <-]]] :=
+  correct_component_denote lossy_socket_server_ok (erefl : ns = ns)
+    (pre_server (M := MS) true SERVE ns).
+by move: run ok=> _; case: r=> // ? [->|[_ ->]]; [left|right].
 Qed.
 
-Local Abbreviation lossy_round := (round_with cl sv).
+Local Abbreviation lossy_round := (round_with (MI := MI) cl sv).
 
 Lemma post_lossy_round_empty n r n' :
   ping_inv n -> post (lossy_contract |~ lossy_round) n r n' -> ping_inv n'.
 Proof.
-move=> ->; rewrite freer_to_hoare_bindE.
+move=> ->; rewrite /round_with denote_round_prog freer_to_hoare_bindE.
 case=> served [ns2] []; rewrite freer_to_hoare_bindE.
 case=> -[] [ns1] [] /lossy_ask_run ask /lossy_serve_run.
 case: served=> [[]|] serve; last first.
   rewrite post_ret=> -[_ <-]; rewrite serve.
   by case: ask=> ->;
-    rewrite !(drop_fill_queue, consume_fill_empty, consume_empty_queues).
+    rewrite !(consume_fill_empty, consume_empty_queues).
 move/lossy_answer_run=> ->.
 by case: serve ask=> -> [] ->;
-  rewrite !(drop_fill_queue, consume_fill_empty, consume_empty_queues).
+  rewrite !(consume_fill_empty, consume_empty_queues).
 Qed.
 
 Lemma post_lossy_ping_empty T n r n' (cmd : ping_round T) :
   ping_inv n -> post (lossy_contract |~ lossy_ping cmd) n r n' -> ping_inv n'.
 Proof.
-by case: cmd r=> [|fuel] r;
-  last apply: post_retry_until;
-  exact: post_lossy_round_empty.
+case: cmd r=> [|fuel] r; first exact: post_lossy_round_empty.
+rewrite /lossy_ping /ping_with /vcomp /ping_proto denote_retry_until.
+by apply: post_retry_until; exact: post_lossy_round_empty.
 Qed.
 
 Lemma lossy_ping_correct :
@@ -182,7 +174,7 @@ Lemma lossy_ping_correct :
     lossy_contract (fun _ ns => chan_inv ns /\ ping_inv ns).
 Proof.
 move=> sin ns [cinv pinv] T cmd req.
-have [ping_pre ping_post] := ping_with_correct lossy_client_correct
+have [ping_pre ping_post] := ping_with_correct (MI := MI) lossy_client_correct
   lossy_server_correct cinv req.
 split=> // t ns' run; have [_ cinv'] := ping_post t ns' run.
 by split=> //; split=> //; exact: post_lossy_ping_empty pinv run.
@@ -190,12 +182,22 @@ Qed.
 End lossy_protocol.
 
 (* -- PROBABILITIES START HERE -- *)
-Local Abbreviation empty_net := (@empty_queues msg _ : net_state).
+Local Abbreviation empty_net := (empty_queues msg (node := _) : net_state).
 Local Abbreviation ptransmit := prob_monad_ping.transmit.
 Module LossySpecs.
 Section specs.
 Context {N : probSemanticsMonad R net_state} (p : {prob R}).
 Local Notation psucc := (p%:num.~%:i01).
+
+(* The lossy socket [me]: SEND d m loses [m] with probability [p]. *)
+Definition spec_socket me : socket_api msg me ~~> N :=
+  fun _ cmd => match cmd in socket_api _ _ T return N T with
+  | SEND d m => get >>= fun ns =>
+      let ns1 := fill_queue (me, d) m ns in
+      (put (drop_last (me, d) ns1) >> Ret false) <| p |> (put ns1 >> Ret true)
+  | RECV s => get >>= fun ns =>
+      put (consume_queue (s, me) ns) >> Ret (ohead (ns (s, me)))
+  end.
 
 Definition spec_client : CLIENT ~~> N :=
   fun _ cmd => match cmd in CLIENT T return N T with
@@ -244,6 +246,7 @@ Definition ping_success_prob : forall T, ping_round T -> {prob R} :=
   end.
 
 End specs.
+Arguments spec_socket {N} p me [A].
 End LossySpecs.
 
 (* -- A COMPLIANT SEMANTICS -- *)
@@ -260,14 +263,10 @@ Definition Proto : effect := eplus Apis Chan.
 #[export] Instance chan_strict : [:: NETWORK agent; FlipEff] -<< Chan := _.
 #[export] Instance proto_strict : [:: Apis; Chan] -<< Proto := _.
 
-(* The instance used by [SharedChannel]; resolution finds another one. *)
-Definition flip_proto : FlipEff -< Proto :=
-  @provideT _ _ _ (sp_prov chan_strict ord_max) (sp_prov proto_strict ord_max).
-
-Definition socket_psem e (ns : net_state) X (cmd : socket_api msg e X) : X :=
+Definition socket_psem me (ns : net_state) X (cmd : socket_api msg me X) : X :=
   match cmd with
-  | SEND _ _ => tt
-  | RECV s => ohead (ns (s, e))
+  | SEND _ _ => true
+  | RECV s => ohead (ns (s, me))
   end.
 
 Definition network_psem X (cmd : NETWORK agent X) : X :=
@@ -286,18 +285,29 @@ Definition ping_psem (ns : net_state) X (cmd : Proto X) : X :=
   end.
 
 Lemma ping_psem_compliant :
-  compliant (HF := flip_proto) lossy_contract ping_psem.
+  compliant (R := R) lossy_contract ping_psem.
 Proof. by move=> ns X [[] []|[] []]. Qed.
 
-Lemma ping_coin_compliant : flip_compliant (HF := flip_proto) lossy_contract.
+Lemma ping_coin_compliant : flip_compliant (R := R) lossy_contract.
 Proof. by move=> ns X [[] cmd|[] cmd] f x //= [<-] /=; split. Qed.
+
+(* Off flips, the ping's promises allow one result; on a flip, only the
+   results the coin can produce. *)
+Lemma ping_exact : exact_contract
+  (make_prob_contract ping_psem_compliant ping_coin_compliant).
+Proof.
+split; last first.
+  by move=> ns X [[] cmd|[] cmd] f x //= [<-]; exact: id.
+move=> ns X [[] [d m|s]|[] [sd]] x y //= _ _ px py;
+  move: px py; rewrite /gen_promise /=;
+  [by move=> -> -> .. | by case: x; case: y].
+Qed.
 End PingSemantics.
 
 Module SharedChannel.
 Import LossySpecs PingSemantics.
 
 Section shared_channel.
-Let Hchan : [:: NETWORK agent; FlipEff] -<< Chan := chan_strict.
 Context {N : probSemanticsMonad R net_state}.
 
 Definition lossy_prob_contract :=
@@ -306,36 +316,36 @@ Definition lossy_prob_contract :=
 Local Abbreviation c := lossy_prob_contract.
 Local Abbreviation h := (prob_of_contract (N := N) c).
 
-Lemma h_send m :
-  h (inj (SEND Client Server m)) =
-  get >>= fun ns => put (fill_queue (Client, Server) m ns) >> Ret tt.
+Lemma h_send d m :
+  h (inj (SEND Client d m)) =
+  get >>= fun ns => put (fill_queue (Client, d) m ns) >> Ret true.
 Proof.
-rewrite prob_of_contract_unit; first exact: injK_None.
-by bind_ext=> ns; rewrite /= !injK_Some.
+rewrite prob_of_contract_store; first exact: injK_None.
+by rewrite /store_op; bind_ext=> ns; rewrite /= !injK_Some.
 Qed.
 
-Lemma h_wait :
-  h (inj (RECV msg Client Server)) =
-  get >>= fun ns => put (consume_queue (Server, Client) ns) >>
-    Ret (ohead (ns (Server, Client))).
+Lemma h_wait s :
+  h (inj (RECV msg Client s)) =
+  get >>= fun ns =>
+    put (consume_queue (s, Client) ns) >> Ret (ohead (ns (s, Client))).
 Proof.
-by rewrite (prob_of_contract_promise (f:=fun ns=> ohead (ns (Server, Client)))).
+by rewrite (prob_of_contract_promise (f:=fun ns=> ohead (ns (s, Client)))).
 Qed.
 
-Lemma h_reply m :
-  h (inj (SEND Server Client m)) =
-  get >>= fun ns => put (fill_queue (Server, Client) m ns) >> Ret tt.
+Lemma h_reply d m :
+  h (inj (SEND Server d m)) =
+  get >>= fun ns => put (fill_queue (Server, d) m ns) >> Ret true.
 Proof.
-rewrite prob_of_contract_unit; first exact: injK_None.
-by bind_ext=> ns; rewrite /= !injK_Some injK_None.
+rewrite prob_of_contract_store; first exact: injK_None.
+by rewrite /store_op; bind_ext=> ns; rewrite /= !injK_Some injK_None.
 Qed.
 
-Lemma h_recv :
-  h (inj (RECV msg Server Client)) =
-  get >>= fun ns => put (consume_queue (Client, Server) ns) >>
-    Ret (ohead (ns (Client, Server))).
+Lemma h_recv s :
+  h (inj (RECV msg Server s)) =
+  get >>= fun ns =>
+    put (consume_queue (s, Server) ns) >> Ret (ohead (ns (s, Server))).
 Proof.
-by rewrite (prob_of_contract_promise (f:=fun ns=> ohead (ns (Client, Server)))).
+by rewrite (prob_of_contract_promise (f:=fun ns=> ohead (ns (s, Server)))).
 Qed.
 
 Lemma h_drop sd :
@@ -348,73 +358,92 @@ Qed.
 Lemma h_flip q : h (inj (flipe q)) = bcoin q.
 Proof. exact: prob_of_contract_flip. Qed.
 
-Context (M : freerMonad Proto) (p : {prob R}).
+Context (M : freerMonad Proto) (MI : freerMonad (eplus CLIENT SERVER)).
+Context (MC : freerMonad (socket_api msg Client)).
+Context (MS : freerMonad (socket_api msg Server)).
+Context (p : {prob R}).
 Local Abbreviation psucc := (p%:num.~%:i01).
 
-Lemma put_transmit ns sd :
-  put ns >> (c !~ (transmit p sd : M unit)) =
-  (put (drop_last sd ns) <| p |> put ns : N unit).
+Local Abbreviation lsock me := (lossy_socket (M := M) p me).
+
+(* The lossy sockets implement [spec_socket]. *)
+Lemma lossy_socket_prob_client :
+  prob_implements (lsock Client) c (spec_socket (N := N) p Client).
 Proof.
-rewrite freer_to_prob_bindE to_prob_triggerE h_flip choice_bindDl !bindretf /=.
-rewrite freer_to_prob_retE put_choice !bindmskip to_prob_triggerE h_drop.
-by rewrite -bindA putgetput bindmskip putput.
+move=> T [d m|s] /=; last by rewrite to_prob_triggerE h_wait.
+rewrite freer_to_prob_bindE to_prob_triggerE h_send bindA; bind_ext=> ns.
+rewrite bindA bindretf /freer_choice /flip freer_to_prob_bindE.
+rewrite to_prob_triggerE h_flip choice_bindDl !bindretf /= put_choice.
+rewrite freer_to_prob_retE freer_to_prob_bindE to_prob_triggerE h_drop.
+rewrite freer_to_prob_retE bindA -bindA putgetput bindA bindretf.
+by rewrite -bindA putput.
 Qed.
 
-Lemma lossy_client_prob_correct T (cmd : CLIENT T) :
-  (c !~ lossy_client (M := M) p cmd) = spec_client (N := N) p cmd.
+Lemma lossy_socket_prob_server :
+  prob_implements (lsock Server) c (spec_socket (N := N) p Server).
 Proof.
-case: cmd=> /=;
-  rewrite freer_to_prob_bindE to_prob_triggerE ?h_send ?h_wait bindA;
-  bind_ext=> ns; rewrite bindA bindretf.
-- exact: put_transmit.
-- by case: (ohead (ns (Server, Client)))=> [[]|]; rewrite freer_to_prob_retE.
+move=> T [d m|s] /=; last by rewrite to_prob_triggerE h_recv.
+rewrite freer_to_prob_bindE to_prob_triggerE h_reply bindA; bind_ext=> ns.
+rewrite bindA bindretf /freer_choice /flip freer_to_prob_bindE.
+rewrite to_prob_triggerE h_flip choice_bindDl !bindretf /= put_choice.
+rewrite freer_to_prob_retE freer_to_prob_bindE to_prob_triggerE h_drop.
+rewrite freer_to_prob_retE bindA -bindA putgetput bindA bindretf.
+by rewrite -bindA putput.
+Qed.
+
+(* The client and the server, denoted with [spec_socket], are their
+   specs. *)
+Lemma lossy_client_prob_correct T (cmd : CLIENT T) :
+  (c !~ lossy_client (M := M) (MC := MC) p cmd) = spec_client (N := N) p cmd.
+Proof.
+move: T cmd; apply: (prob_implements_vcomp (spec2 := spec_socket p Client));
+  last exact: lossy_socket_prob_client.
+move=> T [] /=.
+  rewrite /send /ptrigger denote_bind denote_trigger /= bindA; bind_ext=> ns.
+  by rewrite choice_bindDl !bindA !bindretf !compE !denote_ret !bindmskip.
+rewrite /await /answer_of /wait /ptrigger denote_bind denote_trigger /= bindA.
+bind_ext=> ns; rewrite bindA bindretf compE.
+by case: (ohead (ns (Server, Client)))=> [[]|]; rewrite denote_ret.
 Qed.
 
 Lemma lossy_server_prob_correct T (cmd : SERVER T) :
-  (c !~ lossy_server (M := M) p cmd) = spec_server (N := N) p cmd.
+  (c !~ lossy_server (M := M) (MS := MS) p cmd) = spec_server (N := N) p cmd.
 Proof.
-case: cmd=> /=; rewrite freer_to_prob_bindE to_prob_triggerE h_recv bindA.
-bind_ext=> ns; rewrite bindA bindretf.
-case: (ohead (ns (Client, Server)))=> [[]|];
-  [| by rewrite freer_to_prob_retE ..].
-rewrite 2!freer_to_prob_bindE to_prob_triggerE h_reply !bindA.
-rewrite -bindA putgetput !bindA bindretf.
-rewrite -bindA putput -bindA put_transmit.
-by congr (_ >>= _); apply: funext=> -[]; rewrite freer_to_prob_retE.
+move: T cmd; apply: (prob_implements_vcomp (spec2 := spec_socket p Server));
+  last exact: lossy_socket_prob_server.
+move=> T [] /=; rewrite /S_p /serve_of /recv /ptrigger denote_bind.
+rewrite denote_trigger /= bindA; bind_ext=> ns; rewrite bindA bindretf compE.
+case: (ohead (ns (Client, Server)))=> [[]|]; rewrite ?denote_ret //.
+rewrite /reply /ptrigger !denote_bind denote_trigger /= !bindA -bindA putgetput.
+rewrite !choice_bindDl !bindA !bindretf !compE !denote_ret put_choice.
+by rewrite !bindretf !denote_ret -!bindA !putput.
 Qed.
 
-Local Abbreviation lossy_ping := (lossy_ping (M := M) p).
-
-Lemma lossy_round_denote :
-  (c !~ round_with (lossy_client (M := M) p) (lossy_server p)) =
-  spec_round (N := N) p.
-Proof.
-rewrite 2!freer_to_prob_bindE lossy_client_prob_correct.
-congr (_ >>= _).
-- by congr (_ >>= _); apply: funext; case; exact: lossy_server_prob_correct.
-- apply: funext; case; [case|].
-  + exact: lossy_client_prob_correct.
-  + by rewrite freer_to_prob_retE.
-Qed.
+Local Abbreviation lossy_ping := (lossy_ping (M := M) (MI := MI) (MC := MC)
+  (MS := MS) p).
 
 Lemma lossy_ping_implements :
   prob_implements (N := N) lossy_ping c (spec_ping p).
 Proof.
-move=> T [|fuel] /=; first exact: lossy_round_denote.
-by rewrite freer_to_prob_retry_until lossy_round_denote.
+apply: (prob_implements_vcomp (spec2 := spec_client p (+) spec_server p)).
+  move=> T [|fuel] /=; first exact: denote_round_prog.
+  by rewrite denote_retry_until denote_round_prog.
+apply: prob_implements_hcomp.
+- exact: lossy_client_prob_correct.
+- exact: lossy_server_prob_correct.
 Qed.
 
 Lemma lossy_ping_distribution :
   put empty_net >> (c !~ lossy_ping one_round) =
   put empty_net >> exchange_once (M := N) (choose := choice) psucc.
 Proof.
-rewrite lossy_round_denote /spec_round /round_of !bindA.
+rewrite lossy_ping_implements /= /spec_round /round_of !bindA.
 rewrite -bindA putgetput /= choiceC !choice_bindDl !put_choice.
 rewrite -!bindA putput putgetput putput
   ?(drop_fill_queue, consume_fill_empty, consume_empty_queues, fill_queue_slot).
 rewrite !bindA !bindretf !choice_bindDl !put_choice.
 do 2 rewrite -!bindA putput putgetput /= !putput 1?putgetput
-  ?(drop_fill_queue, consume_fill_empty, consume_empty_queus, fill_queue_slot).
+  ?(drop_fill_queue, consume_fill_empty, fill_queue_slot).
 rewrite /= !bindA !bindretf -bindA putput
   ?(drop_fill_queue, consume_fill_empty, consume_empty_queues, fill_queue_slot).
 by congr (_ <| _ |> _); exact: choiceC.
@@ -425,8 +454,7 @@ Lemma lossy_pings_exchanges fuel :
   put empty_net >> exchanges (M := N) (choose := choice) psucc fuel.
 Proof.
 have := lossy_ping_distribution.
-rewrite freer_to_prob_retry_until !lossy_round_denote.
-set round := spec_round _=> one.
+rewrite !lossy_ping_implements /= => one.
 elim: fuel=> // fuel IH.
 by rewrite -bindA one bindA !choice_bindDl !bindretf /= !put_choice IH.
 Qed.
@@ -483,14 +511,22 @@ Qed.
 
 End shared_channel.
 
-Theorem lossy_ping_hoare_and_prob (N : probSemanticsMonad R net_state)
-    (M : freerMonad Proto) (p : {prob R}) :
-  correct_component (lossy_ping (M := M) p) (no_contract ping_round)
-    lossy_prob_contract (fun _ ns => chan_inv ns /\ ping_inv ns) /\
-  prob_correct_component (N := N) (lossy_ping (M := M) p) lossy_prob_contract
+(* [lossy_ping] works: it is correct in Hoare and in prob, so from the empty
+   network, with probability 1 the channel invariant holds and the network
+   is empty again.  The success probability of a round (or of [fuel + 1]
+   retries) is [lossy_ping_success_probability]
+   ([lossy_ping_retry_success_probability]). *)
+Theorem lossy_ping_works (N : probSemanticsMonad R net_state)
+    (M : freerMonad Proto) (MI : freerMonad (eplus CLIENT SERVER))
+    (MC : freerMonad (socket_api msg Client))
+    (MS : freerMonad (socket_api msg Server)) (p : {prob R}) :
+  component_works (N := N) lossy_prob_contract
+    (lossy_ping (M := M) (MI := MI) (MC := MC) (MS := MS) p)
+    (no_contract ping_round) (fun _ ns => chan_inv ns /\ ping_inv ns)
     empty_net ping_success (ping_success_prob p).
 Proof.
-split; first exact: lossy_ping_correct.
+apply: correct_component_works; first exact: ping_exact.
+  exact: lossy_ping_correct.
 move=> _ [|fuel]; first exact: lossy_ping_success_probability.
 exact: lossy_ping_retry_success_probability.
 Qed.

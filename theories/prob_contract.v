@@ -29,11 +29,13 @@ Local Open Scope monae_scope.
 (*             prob_sound == TODO                                             *)
 (******************************************************************************)
 
-(* [psem] keeps the promise of every allowed non-flip command. *)
+(* [psem] respects the Hoare spec of every non-flip command. *)
 Definition compliant {R : realType} {Fx : effect} `{HF : @FlipEff R -< Fx}
     {S : UU0} (c : contract Fx S) (psem : S -> forall X, Fx X -> X) :=
   forall s X (cmd : Fx X), prj (F := @FlipEff R) cmd = None ->
-    requirement c s cmd -> promise c s cmd (psem s X cmd).
+    pre (hoare_of_contract c cmd) s ->
+    post (hoare_of_contract c cmd) s (psem s X cmd)
+      (state_update c s cmd (psem s X cmd)).
 
 Definition flip_compliant {R : realType} {Fx : effect}
     `{HF : @FlipEff R -< Fx} {S : UU0} (c : contract Fx S) :=
@@ -99,7 +101,7 @@ Lemma prob_of_contract_promise X (cmd : Fx X) (f : S -> X) :
 Proof.
 move=> flip0 req promise_f; rewrite prob_of_contract_store // /store_op.
 bind_ext=> s.
-by have -> := promise_f s _ (psem_compliant c s cmd flip0 (req s)).
+by case: (psem_compliant c s cmd flip0 (req s))=> _ /promise_f ->.
 Qed.
 
 End prob_of_contract.
@@ -335,7 +337,7 @@ Proof.
 move=> s A cmd req.
 case prj_cmd : (HF.(may_prov).(prj) cmd)=> [f|]; last first.
   rewrite prob_of_contract_store // /always !put_store_op.
-  by apply: always_ret; split=> //; exact: psem_compliant.
+  by apply: always_ret; exact: psem_compliant.
 have branch x : @flip_promise R S s A f x ->
     post (hoare_of_contract c cmd) s x s.
   by move=> /(coin_compliant c prj_cmd) [x_ok x_upd]; split.
@@ -349,34 +351,6 @@ Lemma prob_sound (A : UU0) (p : M A) s (Q : A -> S -> Prop) :
   pre (c |~ p) s -> (forall a s', post (c |~ p) s a s' -> Q a s') ->
   always s (c !~ p : N A) Q.
 Proof. exact/prob_sound_handler/prob_of_contract_compliant. Qed.
-
-(* A component verified with correct_component and prob_correct_component. *)
-(* promise and rel hold with prob 1, next to event with prob pr. *)
-Theorem component_works (Fin : effect) (Sin : UU0)
-    (compo : component (M := M) Fin Fx) (cin : contract Fin Sin)
-    (rel : Sin -> S -> Prop) (s0 : S)
-    (event : forall T, Fin T -> pred T) (pr : forall T, Fin T -> {prob R}) :
-  correct_component compo cin c rel ->
-  prob_correct_component (N := N) compo c s0 event pr ->
-  forall sin T (cmd : Fin T), rel sin s0 -> requirement cin sin cmd ->
-  put s0 >> ((c !~ compo T cmd : N T) >>= fun t => get >>= fun s' =>
-    Ret (event T cmd t,
-      `[< promise cin sin cmd t /\ rel (state_update cin sin cmd t) s' >])) =
-  put s0 >> (bcoin (pr T cmd) >>= fun b => Ret (b, true)).
-Proof.
-move=> hoare_ok prob_ok sin T cmd rel0 req.
-have [pre_ok post_ok] := hoare_ok sin s0 rel0 T cmd req.
-have mQ : always s0 (c !~ compo T cmd : N T) (fun t s' =>
-    promise cin sin cmd t /\ rel (state_update cin sin cmd t) s').
-  by apply: prob_sound pre_ok _ => t s'; exact: post_ok.
-rewrite (always_tag (fun t _ b => Ret (event T cmd t, b)) mQ).
-have getK (X : UU0) (m : N X) : get >>= (fun=> m) = m.
-  rewrite -{1}(@get_put_bind S N X m) (@getget S N _ (fun _ s' => put s' >> m)).
-  exact: get_put_bind.
-under [LHS]eq_bind do under eq_bind do rewrite getK.
-rewrite -[RHS]bindA -prob_ok bindA; bind_ext=> _; rewrite bindA.
-by bind_ext=> t; rewrite bindretf.
-Qed.
 
 (* Prob -> Hoare. *)
 
@@ -441,7 +415,7 @@ elim/denote_ind2: _.
   exact: IH2 (pre2 y s1 post1) (IH1 _ _ _ _ pre1 fQ y s1 post1) a s2 post2.
 - move=> X cmd s B f Q req fQ a s1 [s1E prom].
   move: fQ; case prj_cmd : (HF.(may_prov).(prj) cmd)=> [g|]; last first.
-    have prom_psem := psem_compliant c s cmd prj_cmd req.
+    have [_ prom_psem] := psem_compliant c s cmd prj_cmd req.
     have aE := proj1 ex _ _ _ _ _ prj_cmd req prom prom_psem.
     rewrite prob_of_contract_store // /always !(bindA (store_op c cmd)).
     by rewrite !put_store_op !bindretf s1E aE.
@@ -467,6 +441,38 @@ have := @always_cont A p s A Ret Q pre_p; rewrite bindmret.
 by move/(_ pQ a s' post_p); exact: always_retP.
 Qed.
 
-End prob_complete.
+(* [compo] works: from a state [s0] related to [sin], the Hoare spec holds
+   in proba (with probability 1, the promise of [cin] holds and the states
+   stay related), and the proba spec holds in Hoare (an event of probability
+   1 holds in every Hoare post). *)
+Definition component_works (Fin : effect) (Sin : UU0)
+    (compo : component (M := M) Fin Fx) (cin : contract Fin Sin)
+    (rel : Sin -> S -> Prop) (s0 : S)
+    (event : forall T, Fin T -> pred T) (pr : forall T, Fin T -> {prob R}) :=
+  forall sin T (cmd : Fin T), rel sin s0 -> requirement cin sin cmd ->
+  always s0 (c !~ compo T cmd : N T) (fun t s' =>
+    promise cin sin cmd t /\ rel (state_update cin sin cmd t) s') /\
+  (pr T cmd = 1%:i01 ->
+    forall t s', post (c |~ compo T cmd) s0 t s' -> event T cmd t).
 
+(* A component verified both ways works. *)
+Theorem correct_component_works (Fin : effect) (Sin : UU0)
+    (compo : component (M := M) Fin Fx) (cin : contract Fin Sin)
+    (rel : Sin -> S -> Prop) (s0 : S)
+    (event : forall T, Fin T -> pred T) (pr : forall T, Fin T -> {prob R}) :
+  correct_component compo cin c rel ->
+  prob_correct_component (N := N) compo c s0 event pr ->
+  component_works compo cin rel s0 event pr.
+Proof.
+move=> hoare_ok prob_ok sin T cmd rel0 req.
+have [pre_ok post_ok] := hoare_ok sin s0 rel0 T cmd req.
+split; first exact/prob_sound/post_ok/pre_ok.
+move=> pr1 t s' post_t.
+apply: (always_retP (s := s') (Q := fun (b : bool) _ => b)).
+apply: (always_cont (f := fun t => Ret (event T cmd t)) pre_ok _ post_t).
+have := prob_ok T cmd; rewrite pr1 /bcoin choice1 /always -!bindA => ->.
+by rewrite !bindA !bindretf /test /pass; bind_ext=> s1; rewrite asboolT.
+Qed.
+
+End prob_complete.
 End prob_sound.

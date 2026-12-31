@@ -88,18 +88,6 @@ Lemma flip_handler_preserves_inv (inv : S -> Prop) X (cmd : @FlipEff R X) :
 Proof. by move=> ????[->]. Qed.
 End flip_contract.
 
-Section flip_syntax.
-Context {R : realType} {Fx : effect} `{@FlipEff R -< Fx}.
-Context {M : freerMonad Fx}.
-
-Lemma syn_flip (p : {prob R}) :
-  providesOnlyF (F := @FlipEff R) (flip p : M bool).
-Proof. by exists (frTrigger (flipe p)). Qed.
-End flip_syntax.
-
-#[export] Hint Extern 0 (providesOnlyF (flip _)) =>
-  solve [exact: syn_flip] : core.
-
 HB.mixin Record isMonadFreerChoiceEqReas (Fx : effect)
     (R : realType) `{@FlipEff R -< Fx} (M : UU0 -> UU0)
     of MonadFreer Fx M & hasWBisim M := {
