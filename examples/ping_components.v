@@ -296,7 +296,7 @@ case=> served [s2] [/s_p_run].
 rewrite consume_fill_empty.
 case: served=> [[]|]; last by move=> ->; rewrite post_ret=> -[_ <-].
 case=> [->|[//]].
-rewrite freer_contract_liftl /= => /post_await ->.
+rewrite freer_contract_liftl => /post_await ->.
 by rewrite consume_fill_empty.
 Qed.
 

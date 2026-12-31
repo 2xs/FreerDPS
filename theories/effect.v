@@ -129,7 +129,6 @@ Definition refl_MayProvide (F : effect) : F -<? F :=
 Program Instance refl_Provide (F : effect) : F -< F :=
   { may_prov := refl_MayProvide F ; inj := fun (a : Type) (cmd : F a) => cmd }.
 Next Obligation. by move=> */=. Qed.
-Arguments may_prov : simpl never.
 
 Instance eplus_left_MayProvide (Fx F E : effect) `{F -<? Fx}
   : F -<? (Fx + E) :=
@@ -242,19 +241,6 @@ Definition provideT (FX Fx F : effect) `{F -< Fx} `{H' : Fx -< FX}
      inj := @injT FX Fx F H H';
      injK_Some := @injK_SomeT FX Fx F H H' |}.
 
-Ltac find_provideT :=
-  match goal with
-  | |- @Provide ?FX ?F =>
-      match goal with
-      | outer : @Provide ?FX ?Fx |- _ =>
-          let inner := constr:(_ : @Provide Fx F) in
-          exact (@provideT FX Fx F inner outer)
-      end
-  end.
-
-#[global] Hint Extern 500 (@Provide _ _) =>
-  find_provideT : typeclass_instances.
-
 Instance distinguish_provideT
     (FX Fx F G : effect)
     (pf : F -< Fx) (pg : G -< Fx)
@@ -356,43 +342,54 @@ End sp_distinguish.
 
 (** ** Inference *)
 
-(** The position of [F] in the list [Fs], compared syntactically. *)
-Ltac sp_index F Fs :=
-  lazymatch Fs with
-  | F :: _ => constr:(0)
-  | _ :: ?r => let n := sp_index F r in constr:(S n)
+(** [F -< FX] is found, in this order:
+    - by a hypothesis [F -< FX] or [refl_Provide] (plain resolution);
+    - as a member of a hypothesis [Fs -<< FX] or [Fs -<* FX]: [sp_prov];
+    - below an outer layer [G -< FX] with [G] other than [F], that is a member
+      of such a hypothesis or a hypothesis [G -< FX]: [provideT] of the
+      instance found for [F -< G].
+    Members are compared to [F] up to conversion, so [NETWORK (Equality.sort
+    agent)] is found as the member [NETWORK agent].  Each goal has one answer:
+    the first one found. *)
+
+Ltac provide_member pe Fs :=
+  let rec go r k :=
+    lazymatch r with
+    | _ :: ?r' =>
+        first [ exact (sp_prov pe (@Ordinal (size Fs) k isT))
+              | go r' constr:(S k) ]
+    end in
+  go Fs constr:(0).
+
+Ltac provide_below FX F G outer :=
+  assert_fails (unify F G);
+  let inner := constr:(_ : @Provide G F) in
+  exact (@provideT FX G F inner outer).
+
+Ltac provide_member_below FX F pe Fs :=
+  let rec go r k :=
+    lazymatch r with
+    | ?G :: ?r' =>
+        first [ provide_below FX F G (sp_prov pe (@Ordinal (size Fs) k isT))
+              | go r' constr:(S k) ]
+    end in
+  go Fs constr:(0).
+
+Ltac find_provide :=
+  lazymatch goal with
+  | |- @Provide ?FX ?F =>
+      first [ match goal with
+              | sp : ?Fs -<< FX |- _ => provide_member (sp_each sp) Fs
+              | pe : ?Fs -<* FX |- _ => provide_member pe Fs
+              end
+            | match goal with
+              | sp : ?Fs -<< FX |- _ => provide_member_below FX F (sp_each sp) Fs
+              | pe : ?Fs -<* FX |- _ => provide_member_below FX F pe Fs
+              | outer : @Provide FX ?G |- _ => provide_below FX F G outer
+              end ]
   end.
 
-Ltac find_provide_from_strict :=
-  match goal with
-  | sp : ?Fs -<< ?FX |- @Provide ?FX ?F =>
-      let i := sp_index F Fs in
-      exact (sp_prov (sp_each sp) (@Ordinal (size Fs) i isT))
-  | pe : ?Fs -<* ?FX |- @Provide ?FX ?F =>
-      let i := sp_index F Fs in exact (sp_prov pe (@Ordinal (size Fs) i isT))
-  end.
-
-Ltac sp_through_members pe FX F Fs r k :=
-  lazymatch r with
-  | ?G :: ?r' =>
-      first [ let inner := constr:(_ : @Provide G F) in
-              exact (@provideT FX G F inner
-                       (sp_prov pe (@Ordinal (size Fs) k isT)))
-            | sp_through_members pe FX F Fs r' constr:(S k) ]
-  end.
-
-Ltac find_provideT_from_strict :=
-  match goal with
-  | sp : ?Fs -<< ?FX |- @Provide ?FX ?F =>
-      sp_through_members (sp_each sp) FX F Fs Fs constr:(0)
-  | pe : ?Fs -<* ?FX |- @Provide ?FX ?F =>
-      sp_through_members pe FX F Fs Fs constr:(0)
-  end.
-
-#[global] Hint Extern 498 (@Provide _ _) =>
-  find_provide_from_strict : typeclass_instances.
-#[global] Hint Extern 499 (@Provide _ _) =>
-  find_provideT_from_strict : typeclass_instances.
+#[global] Hint Extern 498 (@Provide _ _) => find_provide : typeclass_instances.
 
 Ltac find_distinguish_strict :=
   lazymatch goal with

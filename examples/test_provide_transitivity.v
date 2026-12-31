@@ -1,4 +1,4 @@
-From mathcomp Require Import ssreflect seq fintype.
+From mathcomp Require Import ssreflect ssrbool seq fintype.
 From monae Require Import hierarchy.
 From FreerDPS Require Import effect freer contract hoare.
 
@@ -54,17 +54,11 @@ Context `{root_children : [:: AB; C] -<< Root}.
 Goal LA -< Root.
 Proof. exact: _. Qed.
 
-(* These tests are very hard to resolve *)
-(* Goal LB -< Root.
-Proof. exact: _. Qed. *)
-(* Print HintDb typeclass_instances.
+Goal LB -< Root.
+Proof. exact: _. Qed.
 
-Set Typeclasses Debug.
-Set Typeclasses Debug Verbosity 2.
 Goal LC -< Root.
-Proof. typeclasses eauto.
-
-exact: _. Qed. *)
+Proof. exact: _. Qed.
 End uneven_with_inner_provides.
 
 Section direct_outer_branch.
@@ -74,15 +68,14 @@ Context `{level2 : N1 -< N2}.
 Context `{level3 : N2 -< N3}.
 Context `{direct_to_root : N3 -< Root}.
 
-(* This tests are very hard to resolve *)
-(* Goal L0 -< Root.
+Goal L0 -< Root.
 Proof. exact: _. Qed.
 
 Goal N1 -< Root.
 Proof. exact: _. Qed.
 
 Goal N2 -< Root.
-Proof. exact: _. Qed. *)
+Proof. exact: _. Qed.
 
 Goal N3 -< Root.
 Proof. exact: _. Qed.
@@ -231,3 +224,16 @@ Goal forall m : MF U,
   ((cf -^- ch : contract Fx T) |~ denote M (fun X (cmd : F X) => ptrigger cmd) U m) = (cf |~ m).
 Proof. exact: freer_contract_liftl. Qed.
 End coherence.
+
+(** Members are compared up to conversion and found as themselves, and a
+    missing effect fails at once, next to a plain [Provide] hypothesis. *)
+Section conversion.
+Variables A B C D Fx : effect.
+Context `{ab : [:: A; B] -<< Fx} `{pc : C -< Fx}.
+Let B' := B.
+
+Goal (_ : B' -< Fx) = sp_prov ab (@Ordinal 2 1 isT).
+Proof. by []. Qed.
+
+Timeout 1 Fail Definition missing : D -< Fx := _.
+End conversion.

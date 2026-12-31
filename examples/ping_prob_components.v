@@ -29,10 +29,7 @@ Section lossy_components.
 Context {Fx : effect} `{HN : [:: NETWORK agent; FlipEff] -<< Fx}.
 Context {M : freerMonad Fx} (p : {prob R}).
 
-(* The channel instances are given from [HN]: instance search for
-   [NETWORK (Equality.sort agent)] does not see [NETWORK agent] in [HN]. *)
-Local Abbreviation lsock e :=
-  (@lossy_socket R msg _ Fx p e _ (sp_prov HN (@Ordinal 2 0 isT)) (sp_prov HN (@Ordinal 2 1 isT)) M).
+Local Abbreviation lsock e := (lossy_socket (M := M) p e).
 
 (** The client and the server of [ping_components.v], each on top of its
     lossy socket. *)
@@ -58,9 +55,7 @@ Context (p : {prob R}).
 Definition lossy_contract : contract ProtoF net_state :=
   (client_c -^- server_c) -^- channel_c.
 
-Local Abbreviation HN := (_ : [:: NETWORK agent; FlipEff] -<< ProtoF).
-Local Abbreviation lsock e :=
-  (@lossy_socket R msg _ ProtoF p e _ (sp_prov HN (@Ordinal 2 0 isT)) (sp_prov HN (@Ordinal 2 1 isT)) M).
+Local Abbreviation lsock e := (lossy_socket (M := M) p e).
 Local Abbreviation cl := (lossy_client (M := M) (MC := MC) p).
 Local Abbreviation sv := (lossy_server (M := M) (MS := MS) p).
 
@@ -268,10 +263,6 @@ Definition Proto : effect := eplus Apis Chan.
 #[export] Instance chan_strict : [:: NETWORK agent; FlipEff] -<< Chan := _.
 #[export] Instance proto_strict : [:: Apis; Chan] -<< Proto := _.
 
-(* The instance used by [SharedChannel]; resolution finds another one. *)
-Definition flip_proto : FlipEff -< Proto :=
-  @provideT _ _ _ (sp_prov chan_strict ord_max) (sp_prov proto_strict ord_max).
-
 Definition socket_psem e (ns : net_state) X (cmd : socket_api msg e X) : X :=
   match cmd with
   | SEND _ _ => true
@@ -294,10 +285,10 @@ Definition ping_psem (ns : net_state) X (cmd : Proto X) : X :=
   end.
 
 Lemma ping_psem_compliant :
-  compliant (HF := flip_proto) lossy_contract ping_psem.
+  compliant (R := R) lossy_contract ping_psem.
 Proof. by move=> ns X [[] []|[] []]. Qed.
 
-Lemma ping_coin_compliant : flip_compliant (HF := flip_proto) lossy_contract.
+Lemma ping_coin_compliant : flip_compliant (R := R) lossy_contract.
 Proof. by move=> ns X [[] cmd|[] cmd] f x //= [<-] /=; split. Qed.
 
 (* Off flips, the ping's promises allow one result; on a flip, only the
@@ -374,9 +365,7 @@ Context (MS : freerMonad (socket_api msg Server)).
 Context (p : {prob R}).
 Local Abbreviation psucc := (p%:num.~%:i01).
 
-Local Abbreviation HN := (_ : [:: NETWORK agent; FlipEff] -<< Proto).
-Local Abbreviation lsock e :=
-  (@lossy_socket R msg _ Proto p e _ (sp_prov HN (@Ordinal 2 0 isT)) (sp_prov HN (@Ordinal 2 1 isT)) M).
+Local Abbreviation lsock e := (lossy_socket (M := M) p e).
 
 (* The lossy sockets implement [spec_socket]. *)
 Lemma lossy_socket_prob_client :
