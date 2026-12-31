@@ -55,21 +55,6 @@ End PingPongM.
 Definition client_c := socket_c may_send false Client.
 Definition server_c := socket_c may_send false Server.
 
-(** The socket may lose the message only when it is lossy. *)
-Section send_hoare.
-Context (e : agent) {Fx : effect} `{socket_api msg e -< Fx} {M : freerMonad Fx}.
-
-Lemma post_send_skip lossy d m ns u ns' :
-  post (socket_c may_send lossy e |~ (ptrigger (SEND e d m) >> skip : M unit))
-    ns u ns' ->
-  ns' = fill_queue (e, d) m ns \/ lossy /\ ns' = ns.
-Proof.
-rewrite freer_to_hoare_bindE=> -[b [ns1 [/post_sendP [-> lossy_b]]]].
-move/post_skip=> <-.
-by case: b lossy_b=> [_|]; [left | case: lossy=> // _; right].
-Qed.
-End send_hoare.
-
 Section server_hoare.
 Context {Fx : effect} `{socket_api msg Server -< Fx} {M : freerMonad Fx}.
 
@@ -93,7 +78,7 @@ Proof.
 move: run; rewrite freer_to_hoare_bindE.
 case=> -[[]|] [s1] [/post_recvP [-> _]] /=; [|by rewrite post_ret=> -[<- <-]..].
 rewrite freer_to_hoare_bindE.
-by case=> -[] [s2] [/post_send_skip ok /post_ret [<- <-]].
+by case=> -[] [s2] [/post_send_skipP ok /post_ret [<- <-]].
 Qed.
 
 End server_hoare.
@@ -259,13 +244,6 @@ congr (_ >>= _).
 by apply: funext=> -[[]|]; [exact: denote_trigger | exact: denote_ret].
 Qed.
 
-Lemma round_withE {Fx : effect} {M : freerMonad Fx}
-    {MI : freerMonad (eplus CLIENT SERVER)}
-    (cl : component (M := M) CLIENT Fx) (sv : component (M := M) SERVER Fx) :
-  round_with (MI := MI) cl sv =
-  round_of (cl _ ASK) (fun=> sv _ SERVE) (fun=> cl _ AWAIT).
-Proof. exact: denote_round_prog. Qed.
-
 Section proto_empty.
 Context {ProtoF : effect}.
 Context `{[:: socket_api msg Client; socket_api msg Server] -<< ProtoF}.
@@ -288,9 +266,9 @@ Local Abbreviation round := (round_with (M := M) (MI := MI) cl sv).
 Lemma post_round n r n' :
   ping_inv n -> post (ping_contract |~ round) n r n' -> ping_inv n'.
 Proof.
-move=> ->; rewrite round_withE /round_of /vcomp /= bindA.
+move=> ->; rewrite /round_with denote_round_prog /round_of /vcomp /= bindA.
 rewrite freer_to_hoare_bindE freer_contract_liftl.
-case=> -[] [s1] [/post_send_skip [->|[//]]].
+case=> -[] [s1] [/post_send_skipP [->|[//]]].
 rewrite freer_to_hoare_bindE freer_contract_liftr.
 case=> served [s2] [/s_p_run].
 rewrite consume_fill_empty.

@@ -1,11 +1,13 @@
 From mathcomp Require Import ssreflect ssrfun ssrbool eqtype ssrnat seq boolp
   classical_sets.
+From monae Require Import hierarchy.
 From FreerDPS Require Import effect freer contract hoare.
 
 Set Implicit Arguments.
 Unset Strict Implicit.
 Unset Printing Implicit Defensive.
 
+Local Open Scope monae_scope.
 Local Open Scope classical_set_scope.
 
 (******************************************************************************)
@@ -159,6 +161,20 @@ Lemma post_sendP d m qs b qs' :
   post (c |~ (ptrigger (SEND e d m) : M bool)) qs b qs' <->
   qs' = (if b then fill_queue (e, d) m qs else qs) /\ (~~ lossy ==> b).
 Proof. exact: post_to_hoare_triggerP. Qed.
+
+(** The socket may lose the message only when it is lossy. *)
+Lemma post_send_skipP d m qs u qs' :
+  post (c |~ (ptrigger (SEND e d m) >> skip : M unit)) qs u qs' <->
+  qs' = fill_queue (e, d) m qs \/ lossy /\ qs' = qs.
+Proof.
+rewrite freer_to_hoare_bindE; split=> [[b [qs1 [/post_sendP [-> lossy_b]]]]|].
+  move/post_skip=> <-.
+  by case: b lossy_b=> [_|]; [left | case: lossy=> // _; right].
+case=> [->|[lossy_l ->]].
+  exists true, (fill_queue (e, d) m qs).
+  by rewrite post_sendP post_skip implybT.
+by exists false, qs; rewrite post_sendP post_skip lossy_l.
+Qed.
 
 Lemma pre_recv s :
   pre (c |~ (ptrigger (RECV e s) : M (option msg))) = [set: _].

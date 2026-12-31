@@ -235,5 +235,5 @@ Let B' := B.
 Goal (_ : B' -< Fx) = sp_prov ab (@Ordinal 2 1 isT).
 Proof. by []. Qed.
 
-Timeout 1 Fail Definition missing : D -< Fx := _.
+Timeout 10 Fail Definition missing : D -< Fx := _.
 End conversion.

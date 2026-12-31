@@ -469,9 +469,7 @@ have [pre_ok post_ok] := hoare_ok sin s0 rel0 T cmd req.
 split; first by apply: prob_sound pre_ok _ => t s'; exact: post_ok.
 move=> pr1 t s' post_t.
 apply: (always_retP (s := s') (Q := fun (b : bool) _ => b)).
-suff hm : always s0 ((c !~ compo T cmd : N T) >>= fun t =>
-    Ret (event T cmd t)) (fun b _ => b).
-  exact (always_cont pre_ok hm post_t).
+apply: (always_cont (f := fun t => Ret (event T cmd t)) pre_ok _ post_t).
 have := prob_ok T cmd; rewrite pr1 /bcoin choice1 /always -!bindA => ->.
 by rewrite !bindA !bindretf /test /pass; bind_ext=> s1; rewrite asboolT.
 Qed.

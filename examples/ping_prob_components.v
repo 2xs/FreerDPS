@@ -113,7 +113,7 @@ Lemma lossy_ask_run ns u ns' :
   ns' = fill_queue (Client, Server) Ping ns \/ ns' = ns.
 Proof.
 move=> run.
-have [_ /(_ _ _ run) [ns1 [/post_send_skip ok <-]]] :=
+have [_ /(_ _ _ run) [ns1 [/post_send_skipP ok <-]]] :=
   correct_component_denote lossy_socket_client_ok (erefl : ns = ns)
     (pre_client (M := MC) true ASK ns).
 by case: ok=> [->|[_ ->]]; [left|right].
@@ -149,7 +149,7 @@ Local Abbreviation lossy_round := (round_with (MI := MI) cl sv).
 Lemma post_lossy_round_empty n r n' :
   ping_inv n -> post (lossy_contract |~ lossy_round) n r n' -> ping_inv n'.
 Proof.
-move=> ->; rewrite round_withE freer_to_hoare_bindE.
+move=> ->; rewrite /round_with denote_round_prog freer_to_hoare_bindE.
 case=> served [ns2] []; rewrite freer_to_hoare_bindE.
 case=> -[] [ns1] [] /lossy_ask_run ask /lossy_serve_run.
 case: served=> [[]|] serve; last first.
@@ -512,10 +512,11 @@ Qed.
 
 End shared_channel.
 
-(* [lossy_ping] works: from the empty network, a round (or [fuel + 1]
-   retries) succeeds with probability [ping_success_prob p cmd], and with
-   probability 1 the channel invariant holds and the network is empty
-   again. *)
+(* [lossy_ping] works: it is correct in Hoare and in prob, so from the empty
+   network, with probability 1 the channel invariant holds and the network
+   is empty again.  The success probability of a round (or of [fuel + 1]
+   retries) is [lossy_ping_success_probability]
+   ([lossy_ping_retry_success_probability]). *)
 Theorem lossy_ping_works (N : probSemanticsMonad R net_state)
     (M : freerMonad Proto) (MI : freerMonad (eplus CLIENT SERVER))
     (MC : freerMonad (socket_api msg Client))

@@ -350,7 +350,9 @@ End sp_distinguish.
       instance found for [F -< G].
     Members are compared to [F] up to conversion, so [NETWORK (Equality.sort
     agent)] is found as the member [NETWORK agent].  Each goal has one answer:
-    the first one found. *)
+    the first one found.  A goal [F -< G] already being searched on the
+    current path is not searched again, so cyclic hypotheses fail instead of
+    looping. *)
 
 Ltac provide_member pe Fs :=
   let rec go r k :=
@@ -363,8 +365,15 @@ Ltac provide_member pe Fs :=
 
 Ltac provide_below FX F G outer :=
   assert_fails (unify F G);
-  let inner := constr:(_ : @Provide G F) in
-  exact (@provideT FX G F inner outer).
+  lazymatch goal with
+  | _ := (G, F) : (effect * effect)%type |- _ => fail
+  | _ =>
+      let inner := constr:(ltac:(let v := fresh "visit" in
+                                  pose (v := (G, F) : (effect * effect)%type);
+                                  exact _) : @Provide G F) in
+      let inner := eval cbv zeta in inner in
+      exact (@provideT FX G F inner outer)
+  end.
 
 Ltac provide_member_below FX F pe Fs :=
   let rec go r k :=
