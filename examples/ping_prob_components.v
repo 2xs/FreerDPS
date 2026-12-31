@@ -316,14 +316,10 @@ Qed.
 
 Lemma h_wait :
   h (inj (RECV msg Client Server)) =
-  get >>= fun ns =>
-    put (consume_queue (Server, Client) ns) >>
+  get >>= fun ns => put (consume_queue (Server, Client) ns) >>
     Ret (ohead (ns (Server, Client))).
 Proof.
-rewrite (prob_of_contract_promise (f := fun ns => ohead (ns (Server, Client)))).
-- exact: injK_None.
-- by move=> ns r /=; rewrite /gen_promise /= /gen_promise /= => -[[]].
-- by bind_ext=> ns; rewrite /= !injK_Some.
+by rewrite (prob_of_contract_promise (f:=fun ns=> ohead (ns (Server, Client)))).
 Qed.
 
 Lemma h_reply m :
@@ -336,19 +332,14 @@ Qed.
 
 Lemma h_recv :
   h (inj (RECV msg Server Client)) =
-  get >>= fun ns =>
-    put (consume_queue (Client, Server) ns) >>
+  get >>= fun ns => put (consume_queue (Client, Server) ns) >>
     Ret (ohead (ns (Client, Server))).
 Proof.
-rewrite (prob_of_contract_promise (f := fun ns => ohead (ns (Client, Server)))).
-- exact: injK_None.
-- by move=> ns r /=; rewrite /gen_promise /= /gen_promise /= => -[[]].
-by bind_ext=> ns; rewrite /= !injK_Some injK_None.
+by rewrite (prob_of_contract_promise (f:=fun ns=> ohead (ns (Client, Server)))).
 Qed.
 
 Lemma h_drop sd :
-  h (inj (DROP sd)) =
-  get >>= fun ns => put (drop_last sd ns) >> Ret tt.
+  h (inj (DROP sd)) = get >>= fun ns => put (drop_last sd ns) >> Ret tt.
 Proof.
 rewrite prob_of_contract_unit; first exact: injK_None.
 by bind_ext=> ns; rewrite /= injK_None !injK_Some.
